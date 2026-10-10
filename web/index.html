@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
+<title>Scan2Go &middot; Scan, pay, walk out</title>
+<meta name="description" content="Queue-free self checkout. Scan your basket, pay by UPI or cash, walk out with a digital bill." />
+<meta name="theme-color" content="#05020c" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="mobile-web-app-capable" content="yes" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="/icons/icon-192.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" />
+<link rel="stylesheet" href="/css/theme.css" />
+<link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+
+<div class="aurora" id="aurora" aria-hidden="true">
+  <span class="b1"></span><span class="b2"></span><span class="b3"></span><span class="b4"></span>
+</div>
+<div class="starfield" aria-hidden="true"></div>
+<div class="grain" aria-hidden="true"></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="lgMark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#c4b5fd" /><stop offset="55%" stop-color="#8b5cf6" /><stop offset="100%" stop-color="#e879f9" />
+    </linearGradient>
+    <linearGradient id="lgBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#67e8f9" /><stop offset="50%" stop-color="#a78bfa" /><stop offset="100%" stop-color="#e879f9" />
+    </linearGradient>
+  </defs>
+</svg>
+
+<div class="stage">
+  <!-- ============================================================ topbar -->
+  <header class="topbar" id="topbar" hidden>
+    <div class="wrap row gap-10 grow">
+      <div class="brand">
+        <div class="prism" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="stack">
+          <span class="brand-name">Scan2Go</span>
+          <span class="brand-sub">no queue</span>
+        </div>
+      </div>
+      <div class="grow"></div>
+      <button class="icon-btn" id="btnBranch" title="Change branch" aria-label="Change branch"></button>
+      <button class="icon-btn" id="btnOrders" title="My orders" aria-label="My orders"></button>
+      <button class="icon-btn" id="btnLogout" title="Sign out" aria-label="Sign out"></button>
+    </div>
+  </header>
+
+  <!-- ============================================================= auth -->
+  <main class="view" id="view-auth">
+    <div class="wrap-tight stack gap-16 auth-shell">
+      <div class="auth-hero enter">
+        <div class="prism big" aria-hidden="true"><i></i><i></i><i></i></div>
+        <h1 class="title-xl center-text">Scan<span class="gradient-text">2Go</span></h1>
+        <p class="text-dim center-text hero-line">Scan your basket. Pay in seconds. Walk out.</p>
+        <div class="row gap-8 center-text wrapline justify-center mt-12">
+          <span class="badge badge-info" data-slot="ic1"></span>
+          <span class="badge badge-save" data-slot="ic2"></span>
+          <span class="badge badge-ok" data-slot="ic3"></span>
+        </div>
+      </div>
+
+      <div class="card card-pad enter-2 auth-card" id="authCard">
+        <div class="tabs">
+          <button class="tab active" data-tab="login">Sign in</button>
+          <button class="tab" data-tab="signup">Create account</button>
+          <div class="tab-ink" id="tabInk"></div>
+        </div>
+
+        <form id="loginForm" class="stack gap-4" autocomplete="on">
+          <div class="field">
+            <label for="loginId">Mobile or email</label>
+            <input class="input" id="loginId" name="username" inputmode="text" autocomplete="username"
+                   placeholder="9876543210" required />
+          </div>
+          <div class="field">
+            <label for="loginPw">Password</label>
+            <input class="input" id="loginPw" name="password" type="password" autocomplete="current-password"
+                   placeholder="Your password" required />
+          </div>
+          <p class="err-text hidden" id="loginErr"></p>
+          <button class="btn btn-primary btn-block btn-lg mt-8" type="submit" id="loginGo">
+            <span>Sign in</span>
+          </button>
+          <p class="hint center-text">New here? Switch to <b>Create account</b>. Demo logins are on the staff pages.</p>
+        </form>
+
+        <form id="signupForm" class="stack gap-4 hidden" autocomplete="on">
+          <div class="field">
+            <label for="suName">Full name</label>
+            <input class="input" id="suName" name="name" autocomplete="name" placeholder="Your name" required />
+          </div>
+          <div class="field">
+            <label for="suPhone">Mobile number</label>
+            <input class="input" id="suPhone" name="tel" inputmode="numeric" autocomplete="tel"
+                   placeholder="10 digit mobile" required />
+          </div>
+          <div class="field">
+            <label for="suMail">Email (optional)</label>
+            <input class="input" id="suMail" name="email" type="email" autocomplete="email" placeholder="you@example.com" />
+          </div>
+          <div class="field">
+            <label for="suPw">Password</label>
+            <input class="input" id="suPw" name="password" type="password" autocomplete="new-password"
+                   placeholder="8+ chars, letters and numbers" required minlength="8" />
+          </div>
+          <p class="err-text hidden" id="signupErr"></p>
+          <button class="btn btn-primary btn-block btn-lg mt-8" type="submit" id="signupGo">
+            <span>Create account</span>
+          </button>
+        </form>
+      </div>
+
+      <div class="row gap-10 wrapline center-text enter-3 trust-row">
+        <span class="trust"><b id="icShield"></b>Signed exit pass</span>
+        <span class="trust"><b id="icLock"></b>Server-verified payments</span>
+      </div>
+    </div>
+  </main>
+
+  <!-- =========================================================== branch -->
+  <main class="view" id="view-branch">
+    <div class="wrap stack gap-20 page-pad">
+      <div class="enter">
+        <span class="label">Step 1 of 2</span>
+        <h2 class="title-lg mt-8">Where are you shopping?</h2>
+        <p class="text-dim text-sm mt-8">Prices and stock depend on the branch you pick.</p>
+      </div>
+      <div id="storeList" class="stack gap-16"></div>
+      <div class="row gap-10 mt-24 center">
+        <button class="btn btn-ghost btn-sm" id="btnBackAuth" type="button"></button>
+      </div>
+    </div>
+  </main>
+
+  <!-- ============================================================= scan -->
+  <main class="view scan-view" id="view-scan">
+    <div class="scanner-stage" id="scannerStage">
+      <div class="scan-frame" id="scanFrame">
+        <div class="scan-window">
+          <video id="cam" playsinline muted></video>
+          <div id="camMount" class="cam-mount"></div>
+          <div class="scan-vignette" aria-hidden="true"></div>
+          <div class="scan-beam" aria-hidden="true"></div>
+          <div class="reticle" aria-hidden="true">
+            <span class="c tl"></span><span class="c tr"></span><span class="c bl"></span><span class="c br"></span>
+          </div>
+          <div class="floor-grid" aria-hidden="true"></div>
+          <div class="scan-hint" id="scanHint">
+            <div class="ring-pulse" aria-hidden="true"></div>
+            <span>Point at a product barcode</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="scan-bar">
+        <button class="icon-btn" id="btnFlip" title="Switch camera" aria-label="Switch camera"></button>
+        <button class="scan-pill" id="btnManual" type="button"></button>
+        <button class="icon-btn" id="btnScanAgain" title="Restart camera" aria-label="Restart camera"></button>
+      </div>
+    </div>
+
+    <div class="cart-sheet" id="cartSheet">
+      <div class="sheet-grip" id="sheetGrip">
+        <span class="grip-bar"></span>
+        <div class="row gap-8 grow">
+          <span class="sheet-title" id="sheetTitle">Your basket</span>
+          <span class="count-pill" id="cartCount">0</span>
+        </div>
+        <span class="sheet-total mono tnum" id="sheetTotal">₹0.00</span>
+      </div>
+
+      <div class="sheet-body" id="sheetBody">
+        <div class="offers-strip" id="offersStrip"></div>
+        <ul class="lines" id="cartLines"></ul>
+        <div class="empty-state" id="cartEmpty">
+          <div class="empty-orb" aria-hidden="true"></div>
+          <p class="title-md">Basket is empty</p>
+          <p class="text-dim text-sm">Scan the first item to begin.</p>
+        </div>
+      </div>
+
+      <div class="sheet-foot">
+        <div class="totals-mini">
+          <div class="row between"><span class="text-dim text-sm">MRP</span><span class="mono tnum" id="miniSub">₹0.00</span></div>
+          <div class="row between" id="miniSaveRow" hidden>
+            <span class="text-sm badge-save-text">You save</span><span class="mono tnum lime" id="miniSave">₹0.00</span>
+          </div>
+          <div class="row between total-row"><span>To pay</span><span class="mono tnum" id="miniTotal">₹0.00</span></div>
+        </div>
+        <button class="btn btn-primary btn-lg grow" id="btnCheckout" type="button" disabled></button>
+      </div>
+    </div>
+  </main>
+
+  <!-- ========================================================= checkout -->
+  <main class="view" id="view-checkout">
+    <div class="wrap-tight stack gap-16 page-pad">
+      <div class="row gap-12 enter">
+        <button class="icon-btn" id="coBack" type="button" aria-label="Back"></button>
+        <div class="stack">
+          <span class="label">Checkout</span>
+          <h2 class="title-md">Review and pay</h2>
+        </div>
+      </div>
+
+      <div class="card card-pad enter-2">
+        <div class="row between">
+          <div class="stack">
+            <span class="label">Paying at</span>
+            <b id="coBranch">-</b>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="coChangeBranch" type="button">Change</button>
+        </div>
+        <div class="divider"></div>
+        <ul class="mini-lines" id="coLines"></ul>
+        <div class="divider"></div>
+        <div id="coOffers" class="stack gap-8"></div>
+        <div class="divider"></div>
+        <div class="gst-table" id="coGst"></div>
+        <div class="grand">
+          <div class="row between"><span class="text-dim">MRP total</span><span class="mono tnum" id="coSub">₹0.00</span></div>
+          <div class="row between" id="coDiscRow"><span class="lime">Discount</span><span class="mono tnum lime" id="coDisc">-₹0.00</span></div>
+          <div class="row between total-row"><span>Amount payable</span><span class="mono tnum" id="coTotal">₹0.00</span></div>
+        </div>
+      </div>
+
+      <div class="card card-pad enter-3">
+        <span class="label">Payment method</span>
+        <div class="pay-options mt-12">
+          <button class="pay-option active" data-mode="online" type="button">
+            <b class="po-ic" data-ic="card"></b>
+            <span class="stack grow"><b>UPI or card</b><small class="text-dim">Pay now, exit pass instantly</small></span>
+            <span class="radio"></span>
+          </button>
+          <button class="pay-option" data-mode="cash" type="button">
+            <b class="po-ic" data-ic="cash"></b>
+            <span class="stack grow"><b>Cash at counter</b><small class="text-dim">Pay at the till, then exit</small></span>
+            <span class="radio"></span>
+          </button>
+        </div>
+      </div>
+
+      <button class="btn btn-primary btn-lg btn-block enter-4" id="btnPay" type="button"></button>
+      <p class="hint center-text">
+        Stock is confirmed only after payment verification. Every payment signature is checked on our servers.
+      </p>
+    </div>
+  </main>
+
+  <!-- ============================================================== pay -->
+  <main class="view" id="view-pay">
+    <div class="wrap-tight stack gap-16 page-pad center-page">
+      <div class="pay-orb" id="payOrb" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <h2 class="title-lg center-text" id="payTitle">Opening secure payment</h2>
+      <p class="text-dim center-text" id="paySub">Connecting to the gateway</p>
+      <div class="card card-pad pay-sheet" id="paySheet" hidden>
+        <div class="row between">
+          <span class="label">Amount</span>
+          <b class="mono tnum" id="payAmount">₹0.00</b>
+        </div>
+        <div class="row between mt-8">
+          <span class="text-dim text-sm">Order</span><span class="mono text-sm" id="payOrder">-</span>
+        </div>
+        <div class="row between mt-8">
+          <span class="text-dim text-sm">Method</span><span class="text-sm" id="payMethod">UPI / Card</span>
+        </div>
+        <div class="divider"></div>
+        <div class="row gap-8">
+          <button class="btn btn-primary btn-block btn-lg" id="btnSimPay" type="button" hidden></button>
+        </div>
+        <p class="hint center-text" id="payHint"></p>
+      </div>
+      <button class="btn btn-ghost" id="btnCancelPay" type="button">Cancel</button>
+    </div>
+  </main>
+
+  <!-- ============================================================= bill -->
+  <main class="view" id="view-bill">
+    <div class="wrap-tight stack gap-16 page-pad">
+      <div class="success-orb enter" id="billOrb">
+        <div class="so-core" id="billOrbCore"></div>
+        <div class="so-ring r1"></div><div class="so-ring r2"></div><div class="so-ring r3"></div>
+      </div>
+      <div class="center-text enter-2">
+        <h2 class="title-lg" id="billTitle">Paid</h2>
+        <p class="text-dim text-sm" id="billSub">Your digital bill is ready</p>
+      </div>
+
+      <div class="card card-pad enter-3 exit-pass" id="exitPassCard">
+        <div class="row between mb-16">
+          <div class="stack">
+            <span class="label">Exit pass</span>
+            <b id="passOrder">-</b>
+          </div>
+          <span class="badge badge-warn" id="passTimer">-</span>
+        </div>
+        <div class="qr-frame">
+          <div class="qr-glow" aria-hidden="true"></div>
+          <img id="qrImg" alt="Exit pass QR code" />
+          <div class="qr-corners" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        </div>
+        <p class="hint center-text mt-12" id="passHint">Show this at the exit gate. Single use only.</p>
+        <button class="btn btn-ghost btn-block mt-12" id="btnRefreshPass" type="button"></button>
+      </div>
+
+      <div class="card card-pad enter-4">
+        <div class="row between">
+          <div class="stack">
+            <span class="label">Bill number</span>
+            <b class="mono" id="billNo">-</b>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="btnPdf" type="button"></button>
+        </div>
+        <div class="divider"></div>
+        <ul class="mini-lines" id="billLines"></ul>
+        <div class="divider"></div>
+        <div class="gst-table" id="billGst"></div>
+        <div class="grand">
+          <div class="row between"><span class="text-dim">MRP</span><span class="mono tnum" id="billSub">₹0.00</span></div>
+          <div class="row between" id="billDiscRow"><span class="lime">Discount</span><span class="mono tnum lime" id="billDisc">-₹0.00</span></div>
+          <div class="row between total-row"><span>Total paid</span><span class="mono tnum" id="billTotal">₹0.00</span></div>
+        </div>
+      </div>
+
+      <div class="row gap-10">
+        <button class="btn btn-ghost grow" id="btnBillOrders" type="button"></button>
+        <button class="btn btn-primary grow" id="btnNewScan" type="button"></button>
+      </div>
+    </div>
+  </main>
+
+  <!-- =========================================================== orders -->
+  <main class="view" id="view-orders">
+    <div class="wrap stack gap-16 page-pad">
+      <div class="row gap-12 enter">
+        <button class="icon-btn" id="orBack" type="button" aria-label="Back"></button>
+        <div class="stack">
+          <span class="label">History</span>
+          <h2 class="title-md">My orders</h2>
+        </div>
+      </div>
+      <div id="ordersList" class="stack gap-12"></div>
+    </div>
+  </main>
+</div>
+
+<div class="modal-root" id="modalRoot" hidden>
+  <div class="modal-scrim" data-close="1"></div>
+  <div class="modal card" role="dialog" aria-modal="true">
+    <div class="row between mb-16">
+      <h3 class="title-md" id="modalTitle">Title</h3>
+      <button class="icon-btn" id="modalX" type="button" aria-label="Close"></button>
+    </div>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<script src="/js/core.js"></script>
+<script src="/vendor/html5-qrcode.min.js"></script>
+<script src="/js/app.js"></script>
+</body>
+</html>

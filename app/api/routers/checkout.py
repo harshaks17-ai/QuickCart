@@ -27,7 +27,7 @@ from app.schemas.shop import AppliedOfferOut, GstSlabOut
 from app.services import cart as cart_service
 from app.services import checkout as checkout_service
 from app.services.billing import build_bill_pdf, read_pdf, store_pdf
-from app.services.exits import exit_code_for, issue_exit_token
+from app.services.exits import exit_code_for, issue_exit_token, short_code
 from app.services.payments import expected_signature
 
 router = APIRouter(prefix="/api", tags=["checkout"])
@@ -237,6 +237,29 @@ def bill_pdf(order_id: str, user: CurrentUser, db: DbSession):
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{bill.bill_no}.pdf"'},
     )
+
+
+@router.get("/orders/{order_id}/exit-qr.png")
+def exit_qr_png(order_id: str, user: CurrentUser, db: DbSession):
+    import io
+
+    import qrcode
+
+    order = db.get(Order, order_id)
+    if order is None or order.user_id != user.id:
+        raise NotFound("Order not found.", code="order_missing")
+    token = order.exit_token
+    if token is None or token.status.value not in ("active", "used"):
+        raise Conflict("Exit pass is not ready.", code="exit_not_ready")
+
+    payload = short_code(token)
+    qr = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=8, border=2)
+    qr.add_data(payload)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color="#0B0416", back_color="#EDE9FE")
+    buffer = io.BytesIO()
+    img.save(buffer, format="PNG")
+    return Response(content=buffer.getvalue(), media_type="image/png")
 
 
 @router.post("/orders/{order_id}/exit-pass", response_model=ExitTokenOut)

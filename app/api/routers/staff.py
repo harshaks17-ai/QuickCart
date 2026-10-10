@@ -348,6 +348,35 @@ def pending_cash(db: DbSession, user: CurrentUser):
     return [_order_response(db, o, include_code=False) for o in orders]
 
 
+@router.get("/movements")
+def branch_movements(
+    db: DbSession,
+    user: CurrentUser,
+    limit: int = Query(default=12, ge=1, le=100),
+):
+    store_staff(user)
+    branch = _branch(user, db)
+    rows = db.scalars(
+        select(StockMovement)
+        .where(StockMovement.branch_id == branch.id)
+        .order_by(StockMovement.created_at.desc())
+        .limit(limit)
+    ).all()
+    products = {p.id: p.name for p in db.scalars(select(Product)).all()}
+    return [
+        {
+            "created_at": r.created_at.isoformat(),
+            "product": products.get(r.product_id, "-"),
+            "delta": r.delta,
+            "balance_after": r.balance_after,
+            "reason": r.reason.value,
+            "note": r.note,
+            "order_id": r.ref_order_id,
+        }
+        for r in rows
+    ]
+
+
 @router.get("/summary")
 def dashboard_summary(db: DbSession, user: CurrentUser):
     store_staff(user)

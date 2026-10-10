@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Scan2Go &middot; Store Console</title>
+<meta name="theme-color" content="#05020c" />
+<link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" />
+<link rel="stylesheet" href="/css/theme.css" />
+<link rel="stylesheet" href="/css/dash.css" />
+</head>
+<body>
+<div class="aurora" id="aurora" aria-hidden="true">
+  <span class="b1"></span><span class="b2"></span><span class="b3"></span><span class="b4"></span>
+</div>
+<div class="grain" aria-hidden="true"></div>
+
+<!-- ================================================================ gate -->
+<div id="gate" class="gate-shell">
+  <div class="gate">
+    <div class="gate-logo">
+      <div class="prism" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="center-text">
+        <h1 class="title-lg">Store Console</h1>
+        <p class="text-dim text-sm">Scan2Go branch operations</p>
+      </div>
+    </div>
+
+    <div class="card card-pad">
+      <div class="field">
+        <label for="gId">Mobile or email</label>
+        <input class="input" id="gId" autocomplete="username" placeholder="store@scan2go.test" value="store@scan2go.test" />
+      </div>
+      <div class="field">
+        <label for="gPw">Password</label>
+        <input class="input" id="gPw" type="password" autocomplete="current-password" value="scan2go123" />
+      </div>
+      <p class="err-text hidden" id="gErr"></p>
+      <button class="btn btn-primary btn-block btn-lg mt-8" id="gGo" type="button"></button>
+      <div class="divider"></div>
+      <span class="label">Demo accounts</span>
+      <div class="stack gap-8 mt-8">
+        <div class="gate-user" data-fill="store@scan2go.test"><span class="gu-av">ST</span><span class="grow"><b>store@scan2go.test</b><div class="gu-tag">branch staff</div></span></div>
+        <div class="gate-user" data-fill="admin@scan2go.test"><span class="gu-av">AD</span><span class="grow"><b>admin@scan2go.test</b><div class="gu-tag">administrator</div></span></div>
+      </div>
+      <p class="hint center-text mt-12">Password <b>scan2go123</b></p>
+    </div>
+
+    <div class="row gap-10 mt-16 center">
+      <a class="btn btn-ghost btn-sm" href="/">Customer app</a>
+      <a class="btn btn-ghost btn-sm" href="/admin.html">Admin console</a>
+    </div>
+  </div>
+</div>
+
+<!-- =============================================================== console -->
+<div class="dash" id="app" hidden>
+  <aside class="side">
+    <div class="side-brand">
+      <div class="prism" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="stack">
+        <span class="brand-name">Scan2Go</span>
+        <span class="brand-sub">store console</span>
+      </div>
+    </div>
+    <nav class="side-nav" id="sideNav"></nav>
+    <div class="side-foot stack gap-8">
+      <div class="card-glass card-pad">
+        <span class="label">Signed in</span>
+        <div class="stack gap-2 mt-8">
+          <b class="text-sm" id="whoName">-</b>
+          <small class="text-dim" id="whoBranch">-</small>
+        </div>
+      </div>
+      <button class="btn btn-ghost btn-sm btn-block" id="btnOut" type="button"></button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="dash-head">
+      <div class="grow">
+        <h1 id="pTitle">Overview</h1>
+        <p class="sub" id="pSub">Branch operations at a glance</p>
+      </div>
+      <button class="btn btn-ghost btn-sm" id="btnRefresh" type="button"></button>
+    </header>
+
+    <div class="mobile-tabs" id="mTabs"></div>
+
+    <!-- overview -->
+    <section class="panel" data-panel="overview">
+      <div class="grid grid-4" id="statTiles"></div>
+      <div class="grid grid-2 mt-16">
+        <div class="card card-pad">
+          <div class="row between mb-16">
+            <h3 class="title-md">Top sellers this month</h3>
+            <span class="badge" id="topBadge">30 days</span>
+          </div>
+          <div id="topList"></div>
+        </div>
+        <div class="card card-pad">
+          <div class="row between mb-16">
+            <h3 class="title-md">Cash counter queue</h3>
+            <button class="btn btn-ghost btn-sm" data-goto="cash" type="button">Open</button>
+          </div>
+          <div id="cashList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- inventory -->
+    <section class="panel" data-panel="inventory">
+      <div class="card card-pad mb-16">
+        <div class="grid" style="grid-template-columns:1fr auto;gap:12px;align-items:end">
+          <div class="field" style="margin:0">
+            <label for="invQ">Search inventory</label>
+            <input class="input" id="invQ" placeholder="Product name or barcode" />
+          </div>
+          <div class="row gap-8">
+            <button class="switch" id="invLow" type="button" aria-label="Show low stock only"></button>
+            <span class="text-sm text-dim">Low stock</span>
+          </div>
+        </div>
+      </div>
+      <div class="card card-pad">
+        <div class="row between mb-16 wrapline gap-10">
+          <div class="row gap-10 wrapline">
+            <span class="badge" id="invCount">0 SKUs</span>
+            <span class="badge badge-info" id="invUnits">0 units</span>
+            <span class="badge badge-warn" id="invLowCount">0 low</span>
+          </div>
+          <button class="btn btn-primary btn-sm" id="btnRestock" type="button"></button>
+        </div>
+        <div class="table-wrap"><table class="tbl" id="invTable"></table></div>
+      </div>
+    </section>
+
+    <!-- restock -->
+    <section class="panel" data-panel="restock">
+      <div class="grid grid-2">
+        <div class="card card-pad">
+          <h3 class="title-md mb-16">Restock an item</h3>
+          <div class="field">
+            <label for="rsBarcode">Barcode</label>
+            <input class="input mono" id="rsBarcode" placeholder="8901234567890" inputmode="numeric" />
+          </div>
+          <div class="field">
+            <label for="rsQty">Quantity received</label>
+            <input class="input" id="rsQty" type="number" min="1" value="12" />
+          </div>
+          <div class="field">
+            <label for="rsPrice">Selling price (paise, blank keeps current)</label>
+            <input class="input" id="rsPrice" type="number" min="0" placeholder="e.g. 2800 = Rs.28" />
+          </div>
+          <div class="grid grid-2" style="gap:12px">
+            <div class="field">
+              <label for="rsBatch">Batch (optional)</label>
+              <input class="input" id="rsBatch" placeholder="B-2401" />
+            </div>
+            <div class="field">
+              <label for="rsExpiry">Expiry (optional)</label>
+              <input class="input" id="rsExpiry" type="date" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="rsNote">Note</label>
+            <input class="input" id="rsNote" placeholder="Supplier delivery" />
+          </div>
+          <p class="err-text hidden" id="rsErr"></p>
+          <button class="btn btn-primary btn-block" id="rsGo" type="button"></button>
+        </div>
+        <div class="card card-pad">
+          <h3 class="title-md mb-16">Recent stock movements</h3>
+          <div id="moveList" class="stack gap-8"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- exit verify -->
+    <section class="panel" data-panel="exit">
+      <div class="grid grid-2">
+        <div class="card card-pad">
+          <h3 class="title-md mb-16">Scan the exit pass</h3>
+          <div class="qr-scan-box" id="qrBox">
+            <div id="qrMount"></div>
+            <div class="grid"></div>
+            <div class="beam"></div>
+          </div>
+          <div class="row gap-10 mt-16">
+            <button class="btn btn-ghost grow" id="btnQrCam" type="button"></button>
+            <button class="btn btn-ghost grow" id="btnQrTorch" type="button"></button>
+          </div>
+          <div class="field mt-16">
+            <label for="qrManual">Or paste the pass code</label>
+            <input class="input mono" id="qrManual" placeholder="S2GO1:..." />
+          </div>
+          <button class="btn btn-primary btn-block" id="qrGo" type="button"></button>
+        </div>
+        <div class="card card-pad center">
+          <div id="verdictHost" class="grow center" style="display:grid">
+            <div class="stack gap-10" style="justify-items:center">
+              <div class="empty-orb" style="width:88px;height:88px"></div>
+              <p class="title-md">Ready to verify</p>
+              <p class="text-dim text-sm">Scan the customer's exit pass. Each pass works exactly once.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- cash -->
+    <section class="panel" data-panel="cash">
+      <div class="card card-pad mb-16">
+        <div class="grid" style="grid-template-columns:1fr auto;gap:12px;align-items:end">
+          <div class="field" style="margin:0">
+            <label for="cashOrder">Confirm a cash order number</label>
+            <input class="input mono" id="cashOrder" placeholder="CEN-O000001" />
+          </div>
+          <button class="btn btn-primary" id="cashGo" type="button"></button>
+        </div>
+        <p class="err-text hidden" id="cashErr"></p>
+      </div>
+      <div class="card card-pad">
+        <h3 class="title-md mb-16">Waiting for cash</h3>
+        <div class="table-wrap"><table class="tbl" id="cashTable"></table></div>
+      </div>
+    </section>
+
+    <!-- sales -->
+    <section class="panel" data-panel="sales">
+      <div class="grid grid-4" id="salesTiles"></div>
+      <div class="card card-pad mt-16">
+        <h3 class="title-md mb-16">Best performers</h3>
+        <div id="salesBars"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="toasts"></div>
+<script src="/js/core.js"></script>
+<script src="/vendor/html5-qrcode.min.js"></script>
+<script src="/js/staff.js"></script>
+</body>
+</html>

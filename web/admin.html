@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Scan2Go &middot; Admin Console</title>
+<meta name="theme-color" content="#05020c" />
+<link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" />
+<link rel="stylesheet" href="/css/theme.css" />
+<link rel="stylesheet" href="/css/dash.css" />
+</head>
+<body>
+<div class="aurora" id="aurora" aria-hidden="true">
+  <span class="b1"></span><span class="b2"></span><span class="b3"></span><span class="b4"></span>
+</div>
+<div class="grain" aria-hidden="true"></div>
+
+<div id="gate" class="gate-shell">
+  <div class="gate">
+    <div class="gate-logo">
+      <div class="prism" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="center-text">
+        <h1 class="title-lg">Admin Console</h1>
+        <p class="text-dim text-sm">Every store, branch and rupee</p>
+      </div>
+    </div>
+    <div class="card card-pad">
+      <div class="field">
+        <label for="gId">Mobile or email</label>
+        <input class="input" id="gId" autocomplete="username" value="admin@scan2go.test" />
+      </div>
+      <div class="field">
+        <label for="gPw">Password</label>
+        <input class="input" id="gPw" type="password" autocomplete="current-password" value="scan2go123" />
+      </div>
+      <p class="err-text hidden" id="gErr"></p>
+      <button class="btn btn-primary btn-block btn-lg mt-8" id="gGo" type="button"></button>
+      <div class="divider"></div>
+      <span class="label">Demo accounts</span>
+      <div class="stack gap-8 mt-8">
+        <div class="gate-user" data-fill="admin@scan2go.test"><span class="gu-av">AD</span><span class="grow"><b>admin@scan2go.test</b><div class="gu-tag">administrator</div></span></div>
+        <div class="gate-user" data-fill="store@scan2go.test"><span class="gu-av">ST</span><span class="grow"><b>store@scan2go.test</b><div class="gu-tag">store staff</div></span></div>
+      </div>
+      <p class="hint center-text mt-12">Password <b>scan2go123</b></p>
+    </div>
+    <div class="row gap-10 mt-16 center">
+      <a class="btn btn-ghost btn-sm" href="/">Customer app</a>
+      <a class="btn btn-ghost btn-sm" href="/staff.html">Store console</a>
+    </div>
+  </div>
+</div>
+
+<div class="dash" id="app" hidden>
+  <aside class="side">
+    <div class="side-brand">
+      <div class="prism" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="stack">
+        <span class="brand-name">Scan2Go</span>
+        <span class="brand-sub">admin console</span>
+      </div>
+    </div>
+    <nav class="side-nav" id="sideNav"></nav>
+    <div class="side-foot stack gap-8">
+      <div class="card-glass card-pad">
+        <span class="label">Signed in</span>
+        <div class="stack gap-2 mt-8">
+          <b class="text-sm" id="whoName">-</b>
+          <small class="text-dim">Full access</small>
+        </div>
+      </div>
+      <button class="btn btn-ghost btn-sm btn-block" id="btnOut" type="button"></button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="dash-head">
+      <div class="grow">
+        <h1 id="pTitle">Overview</h1>
+        <p class="sub" id="pSub">Network health and revenue</p>
+      </div>
+      <button class="btn btn-ghost btn-sm" id="btnRefresh" type="button"></button>
+    </header>
+
+    <div class="mobile-tabs" id="mTabs"></div>
+
+    <section class="panel" data-panel="overview">
+      <div class="grid grid-4" id="statTiles"></div>
+      <div class="grid grid-2 mt-16">
+        <div class="card card-pad">
+          <h3 class="title-md mb-16">Branch sales, last 30 days</h3>
+          <div id="branchBars"></div>
+        </div>
+        <div class="card card-pad">
+          <h3 class="title-md mb-16">Housekeeping</h3>
+          <div class="stack gap-12">
+            <p class="text-dim text-sm">Verify pending payments against the gateway and clear abandoned carts.</p>
+            <button class="btn btn-ghost" id="btnSweep" type="button"></button>
+            <button class="btn btn-ghost" id="btnCleanup" type="button"></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="users">
+      <div class="card card-pad mb-16">
+        <div class="row gap-10 wrapline">
+          <div class="field grow" style="margin:0;min-width:220px">
+            <label for="uQ">Search users</label>
+            <input class="input" id="uQ" placeholder="Name, mobile or email" />
+          </div>
+          <select class="input" id="uRole" style="max-width:190px">
+            <option value="">All roles</option>
+            <option value="customer">Customers</option>
+            <option value="store">Store staff</option>
+            <option value="admin">Admins</option>
+          </select>
+        </div>
+      </div>
+      <div class="card card-pad">
+        <div class="table-wrap"><table class="tbl" id="uTable"></table></div>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="stores">
+      <div id="storeCards" class="grid grid-2"></div>
+      <div class="card card-pad mt-16">
+        <h3 class="title-md mb-16">Add a branch</h3>
+        <div class="grid grid-3">
+          <div class="field"><label for="bStore">Store</label><select class="input" id="bStore"></select></div>
+          <div class="field"><label for="bName">Branch name</label><input class="input" id="bName" placeholder="Scan2Go Dadar" /></div>
+          <div class="field"><label for="bCode">Code</label><input class="input mono" id="bCode" placeholder="DAD" /></div>
+          <div class="field"><label for="bAddr">Address</label><input class="input" id="bAddr" /></div>
+          <div class="field"><label for="bCity">City</label><input class="input" id="bCity" value="Mumbai" /></div>
+          <div class="field"><label for="bGst">GSTIN</label><input class="input mono" id="bGst" value="27AAECS1234F1Z5" /></div>
+        </div>
+        <p class="err-text hidden" id="bErr"></p>
+        <button class="btn btn-primary" id="bGo" type="button"></button>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="catalogue">
+      <div class="card card-pad mb-16">
+        <div class="field" style="margin:0">
+          <label for="pQ">Search catalogue</label>
+          <input class="input" id="pQ" placeholder="Product name or barcode" />
+        </div>
+      </div>
+      <div class="card card-pad mb-16">
+        <div class="table-wrap"><table class="tbl" id="pTable"></table></div>
+      </div>
+      <div class="card card-pad">
+        <h3 class="title-md mb-16">Add a product</h3>
+        <div class="grid grid-3">
+          <div class="field"><label for="npBarcode">Barcode</label><input class="input mono" id="npBarcode" placeholder="8901234567890" /></div>
+          <div class="field"><label for="npName">Name</label><input class="input" id="npName" placeholder="Product name" /></div>
+          <div class="field"><label for="npBrand">Brand</label><input class="input" id="npBrand" /></div>
+          <div class="field"><label for="npCat">Category</label><input class="input" id="npCat" value="General" /></div>
+          <div class="field"><label for="npGst">GST percent</label><input class="input" id="npGst" type="number" value="5" min="0" max="28" /></div>
+          <div class="field"><label for="npMrp">MRP (paise)</label><input class="input" id="npMrp" type="number" value="10000" /></div>
+        </div>
+        <p class="err-text hidden" id="npErr"></p>
+        <button class="btn btn-primary" id="npGo" type="button"></button>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="offers">
+      <div class="card card-pad mb-16">
+        <h3 class="title-md mb-16">Create an offer</h3>
+        <div class="grid grid-3">
+          <div class="field"><label for="ofName">Offer name</label><input class="input" id="ofName" placeholder="WeekendSaver" /></div>
+          <div class="field"><label for="ofType">Type</label>
+            <select class="input" id="ofType">
+              <option value="percent">Percent off</option>
+              <option value="flat">Flat amount off</option>
+              <option value="buy_x_get_y">Buy X get Y</option>
+              <option value="combo">Combo price</option>
+            </select>
+          </div>
+          <div class="field"><label for="ofBranch">Branch</label><select class="input" id="ofBranch"></select></div>
+          <div class="field"><label for="ofPct">Percent</label><input class="input" id="ofPct" type="number" value="10" /></div>
+          <div class="field"><label for="ofFlat">Flat paise</label><input class="input" id="ofFlat" type="number" value="0" /></div>
+          <div class="field"><label for="ofBuy">Buy qty</label><input class="input" id="ofBuy" type="number" value="3" /></div>
+          <div class="field"><label for="ofGet">Free qty</label><input class="input" id="ofGet" type="number" value="1" /></div>
+          <div class="field"><label for="ofCombo">Combo price (paise)</label><input class="input" id="ofCombo" type="number" value="9000" /></div>
+          <div class="field"><label for="ofProducts">Product barcodes (comma separated)</label><input class="input mono" id="ofProducts" placeholder="8901063093116,8901491109871" /></div>
+        </div>
+        <div class="row gap-16 mt-8">
+          <div class="row gap-8"><button class="switch" id="ofStack" type="button"></button><span class="text-sm">Stackable with other offers</span></div>
+        </div>
+        <p class="err-text hidden" id="ofErr"></p>
+        <button class="btn btn-primary mt-12" id="ofGo" type="button"></button>
+      </div>
+      <div class="card card-pad">
+        <div class="table-wrap"><table class="tbl" id="oTable"></table></div>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="reports">
+      <div class="grid grid-2" id="repCards"></div>
+    </section>
+  </main>
+</div>
+
+<div class="toasts"></div>
+<script src="/js/core.js"></script>
+<script src="/js/admin.js"></script>
+</body>
+</html>

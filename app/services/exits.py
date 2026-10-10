@@ -63,8 +63,30 @@ def exit_code_for(db: Session, order: Order) -> str | None:
     return token_code(token)
 
 
+SHORT_PREFIX = "S2GO1:"
+
+
+def short_code(token: ExitToken) -> str:
+    """Compact payload for the QR image - the jti is a 128 bit unguessable token."""
+    return f"{SHORT_PREFIX}{token.jti}"
+
+
+def _decode(code: str) -> dict:
+    from app.core.security import verify_exit_payload
+
+    return verify_exit_payload(code.strip())
+
+
 def consume_exit_token(db: Session, code: str, staff_id: str | None, branch_id: str) -> ExitToken:
-    payload = _decode(code)
+    raw = (code or "").strip()
+
+    if raw.startswith(SHORT_PREFIX):
+        jti = raw[len(SHORT_PREFIX):]
+        if not jti or len(jti) > 64:
+            raise NotFound("Invalid exit pass.", code="exit_token_invalid")
+        return _consume(db, jti, None, staff_id, branch_id)
+
+    payload = _decode(raw)
     order_id = payload.get("o")
     jti = payload.get("j")
     if not order_id or not jti:
@@ -74,14 +96,21 @@ def consume_exit_token(db: Session, code: str, staff_id: str | None, branch_id: 
     if token is None:
         log.warning("exit token jti %s not found", jti)
         raise NotFound("Invalid exit pass.", code="exit_token_missing")
-    if token.order_id != order_id:
-        log.warning("exit token order mismatch")
-        raise NotFound("Invalid exit pass.", code="exit_token_mismatch")
-    if hash_token(code) != token.token_hash:
-        log.warning("exit token hash mismatch")
+    if token.order_id != order_id or hash_token(raw) != token.token_hash:
+        log.warning("exit token payload mismatch")
         token.failed_attempts += 1
         db.flush()
         raise NotFound("Invalid exit pass.", code="exit_token_invalid")
+    return _consume(db, jti, token, staff_id, branch_id)
+
+
+def _consume(
+    db: Session, jti: str, token: ExitToken | None, staff_id: str | None, branch_id: str
+) -> ExitToken:
+    if token is None:
+        token = db.scalars(select(ExitToken).where(ExitToken.jti == jti)).first()
+    if token is None:
+        raise NotFound("Invalid exit pass.", code="exit_token_missing")
     if token.branch_id != branch_id:
         raise Conflict("This pass belongs to another branch.", code="wrong_branch")
     if token.status is ExitTokenStatus.USED:
@@ -110,12 +139,6 @@ def consume_exit_token(db: Session, code: str, staff_id: str | None, branch_id: 
     db.flush()
     db.refresh(token)
     return token
-
-
-def _decode(code: str) -> dict:
-    from app.core.security import verify_exit_payload
-
-    return verify_exit_payload(code.strip())
 
 
 def expire_stale_tokens(db: Session) -> int:

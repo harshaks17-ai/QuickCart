@@ -1,0 +1,21 @@
+{
+  "name": "Scan2Go - Scan, pay, walk out",
+  "short_name": "Scan2Go",
+  "description": "Queue-free self checkout for Scan2Go stores. Scan your basket, pay by UPI or cash, exit with a digital bill.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#05020c",
+  "theme_color": "#05020c",
+  "categories": ["shopping", "finance", "business"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Store console", "short_name": "Staff", "url": "/staff.html" },
+    { "name": "Admin console", "short_name": "Admin", "url": "/admin.html" }
+  ]
+}
