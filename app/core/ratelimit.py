@@ -1,0 +1,31 @@
+from __future__ import annotations
+
+import threading
+import time
+from collections import defaultdict, deque
+
+from app.core.errors import RateLimited
+
+
+class RateLimiter:
+    """Small in-process sliding-window limiter (per process)."""
+
+    def __init__(self, limit: int, window_seconds: int = 60) -> None:
+        self.limit = limit
+        self.window = window_seconds
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def check(self, key: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            dq = self._hits[key]
+            while dq and now - dq[0] > self.window:
+                dq.popleft()
+            if len(dq) >= self.limit:
+                raise RateLimited()
+            dq.append(now)
+
+    def reset(self, key: str) -> None:
+        with self._lock:
+            self._hits.pop(key, None)

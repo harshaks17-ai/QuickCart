@@ -1,0 +1,111 @@
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.api.router import api_router
+from app.core.config import settings
+from app.core.errors import (
+    AppError,
+    app_error_handler,
+    error_payload,
+    unhandled_error_handler,
+    validation_error_handler,
+)
+from app.db.base import Base
+from app.db.session import engine
+from app.services import verify_worker
+
+logging.basicConfig(
+    level=logging.DEBUG if settings.debug else logging.INFO,
+    format="%(asctime)s %(levelname)-7s %(name)s :: %(message)s",
+)
+log = logging.getLogger("scan2go")
+
+WEB_DIR = Path(__file__).resolve().parents[1] / "web"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings.ensure_dirs()
+    if settings.seed_on_startup:
+        from app.seed import seed_if_empty
+
+        seed_if_empty()
+    verify_worker.start_worker(app)
+    log.info("Scan2Go ready on %s (%s)", settings.public_base_url, settings.environment)
+    try:
+        yield
+    finally:
+        await verify_worker.stop_worker(app)
+
+
+app = FastAPI(
+    title="Scan2Go API",
+    version="1.0.0",
+    description="Queue-free self-checkout: scan, pay, exit.",
+    lifespan=lifespan,
+    docs_url="/api/docs",
+    redoc_url=None,
+    openapi_url="/api/openapi.json",
+)
+
+app.add_exception_handler(AppError, app_error_handler)  # type: ignore[arg-type]
+app.add_exception_handler(RequestValidationError, validation_error_handler)  # type: ignore[arg-type]
+app.add_exception_handler(Exception, unhandled_error_handler)
+
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Branch-Id"],
+)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(self), geolocation=(), microphone=()")
+    if settings.environment == "production":
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+    return response
+
+
+app.include_router(api_router)
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    path = WEB_DIR / "icons" / "favicon.svg"
+    if path.exists():
+        return FileResponse(path, media_type="image/svg+xml")
+    return JSONResponse(status_code=404, content=error_payload("not_found", "No favicon"))
+
+
+if WEB_DIR.exists():
+    app.mount("/", StaticFiles(directory=str(WEB_DIR), html=True), name="web")
+
+
+def create_all() -> None:
+    Base.metadata.create_all(bind=engine)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    import uvicorn
+
+    create_all()
+    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=settings.debug)
