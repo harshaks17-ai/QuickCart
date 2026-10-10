@@ -33,6 +33,7 @@ def offer_to_spec(offer: Offer) -> OfferSpec:
 
 
 def load_offers_for_branch(db: Session, branch_id: str, now: datetime | None = None) -> list[OfferSpec]:
+    """Live offers that actually apply at this branch: right scope, right brand."""
     now = now or datetime.utcnow()
     rows = db.scalars(
         select(Offer)
@@ -41,7 +42,21 @@ def load_offers_for_branch(db: Session, branch_id: str, now: datetime | None = N
         .order_by(Offer.priority, Offer.name)
     ).all()
     specs = [offer_to_spec(o) for o in rows]
-    return [s for s in specs if s.is_live(now)]
+    specs = [s for s in specs if s.is_live(now)]
+
+    branch = db.get(Branch, branch_id)
+    if branch is None or not specs:
+        return specs
+
+    all_ids = {pid for s in specs for pid in s.product_ids}
+    if not all_ids:
+        return []
+    owned = set(
+        db.scalars(
+            select(Product.id).where(Product.supermarket_id == branch.store_id, Product.id.in_(all_ids))
+        ).all()
+    )
+    return [s for s in specs if s.product_ids & owned]
 
 
 def offers_for_products(db: Session, branch_id: str, product_ids: Sequence[str]) -> list[OfferSpec]:
