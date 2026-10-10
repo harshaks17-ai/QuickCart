@@ -149,8 +149,7 @@ def start_online_payment(db: Session, order: Order, branch: Branch) -> GatewayOr
     payment = db.scalars(
         select(Payment).where(Payment.order_id == order.id).order_by(Payment.created_at.desc())
     ).first()
-    if payment is not None and payment.status in (PaymentStatus.CREATED, PaymentStatus.ATTEMPTED):
-        secret = payment_secret(order, payment)
+    if payment is not None:
         return GatewayOrderOut(
             order_id=order.id,
             order_no=order.order_no,

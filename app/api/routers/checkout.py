@@ -87,6 +87,25 @@ def _order_response(db, order: Order, include_code: bool = True) -> OrderOut:
 @router.post("/checkout", response_model=dict)
 def checkout(payload: CheckoutRequest, user: CurrentUser, db: DbSession):
     _customer(user)
+    mode = PaymentMode(payload.payment_mode)
+
+    replay = db.scalars(
+        select(Order).where(
+            Order.checkout_key == payload.idempotency_key, Order.user_id == user.id
+        )
+    ).first()
+    if replay is not None:
+        response: dict = {"order": _order_response(db, replay).model_dump(mode="json"), "replayed": True}
+        if replay.payment_mode is PaymentMode.ONLINE:
+            branch = cart_service.ensure_branch(db, replay.branch_id)
+            gateway_out = checkout_service.start_online_payment(db, replay, branch)
+            response["payment"] = gateway_out.model_dump(mode="json")
+            if replay.payments:
+                response["payment"]["signature_secret"] = checkout_service.payment_secret(
+                    replay, replay.payments[0]
+                )
+        return response
+
     cart = db.scalars(
         select(Cart)
         .where(Cart.user_id == user.id, Cart.status == CartStatus.ACTIVE)
@@ -95,16 +114,15 @@ def checkout(payload: CheckoutRequest, user: CurrentUser, db: DbSession):
     if cart is None:
         raise NotFound("Pick your branch and add items first.", code="cart_missing")
     branch = cart_service.ensure_branch(db, cart.branch_id)
-    mode = PaymentMode(payload.payment_mode)
 
     order = checkout_service.create_order(db, user, branch, cart, mode, payload.idempotency_key)
     checkout_service.snapshot_order_names(db, order)
 
-    response: dict = {"order": _order_response(db, order).model_dump(mode="json")}
+    response = {"order": _order_response(db, order).model_dump(mode="json")}
     if mode is PaymentMode.ONLINE:
         gateway_out = checkout_service.start_online_payment(db, order, branch)
         response["payment"] = gateway_out.model_dump(mode="json")
-        if gateway_out.simulated:
+        if gateway_out.simulated and order.payments:
             secret = checkout_service.payment_secret(order, order.payments[0])
             response["payment"]["signature_secret"] = secret
             response["payment"]["signature_hint"] = expected_signature(

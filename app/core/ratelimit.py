@@ -29,3 +29,7 @@ class RateLimiter:
     def reset(self, key: str) -> None:
         with self._lock:
             self._hits.pop(key, None)
+
+    def reset_all(self) -> None:
+        with self._lock:
+            self._hits.clear()

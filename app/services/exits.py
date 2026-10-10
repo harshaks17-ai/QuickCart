@@ -72,9 +72,13 @@ def short_code(token: ExitToken) -> str:
 
 
 def _decode(code: str) -> dict:
+    from app.core.errors import Unauthorized
     from app.core.security import verify_exit_payload
 
-    return verify_exit_payload(code.strip())
+    try:
+        return verify_exit_payload(code.strip())
+    except Unauthorized as exc:
+        raise NotFound("Invalid exit pass.", code="exit_token_invalid") from exc
 
 
 def consume_exit_token(db: Session, code: str, staff_id: str | None, branch_id: str) -> ExitToken:

@@ -285,10 +285,10 @@ def compute_totals(
     for item in priced:
         slab = slabs.setdefault(item.line.gst_percent, GstSlab(item.line.gst_percent, 0, 0, 0, 0))
         slab.taxable_paise += item.taxable_paise
+        slab.total_paise += item.gst_paise
     for slab in slabs.values():
-        slab.cgst_paise = round_half_up(slab.taxable_paise * slab.gst_percent, 200)
-        slab.sgst_paise = slab.taxable_paise - slab.cgst_paise
-        slab.total_paise = slab.taxable_paise + slab.cgst_paise + slab.sgst_paise
+        slab.cgst_paise = slab.total_paise // 2
+        slab.sgst_paise = slab.total_paise - slab.cgst_paise
 
     subtotal = sum(i.gross_paise for i in priced)
     discount_total = sum(i.discount_paise for i in priced)

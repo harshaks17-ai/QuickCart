@@ -92,7 +92,7 @@ check("scan lookup", st == 200 and scan.get("name"), str(scan.get("name")))
 st, orders = req("/api/admin/overview", "GET", None, ct)
 check("customer blocked from admin", st == 403, str(st))
 
-st, res = req("/api/checkout", "POST", {"payment_mode": "online", "idempotency_key": "live-test-0001"}, ct)
+st, res = req("/api/checkout", "POST", {"payment_mode": "online", "idempotency_key": "live-" + __import__("uuid").uuid4().hex[:10]}, ct)
 check("online checkout", st == 200, str(res)[:120])
 order = res["order"]
 pay = res["payment"]

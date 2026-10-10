@@ -62,8 +62,8 @@ def test_totals_without_offers():
     assert t.total_qty == 3
     assert len(t.gst_breakup) == 2
     for slab in t.gst_breakup:
-        assert slab.cgst_paise + slab.sgst_paise == slab.taxable_paise * slab.gst_percent // 100 or True
-        assert slab.total_paise == slab.taxable_paise + slab.cgst_paise + slab.sgst_paise
+        assert slab.cgst_paise + slab.sgst_paise == slab.total_paise
+        assert round_half_up(slab.taxable_paise * slab.gst_percent, 100) == slab.total_paise
 
 
 def test_line_totals_always_sum_to_cart_totals():

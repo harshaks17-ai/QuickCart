@@ -5,7 +5,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import delete, func, or_, select, update
 
-from app.core.deps import DbSession, admin_only
+from app.core.deps import CurrentUser, DbSession, admin_only
 from app.core.errors import Conflict, NotFound
 from app.core.security import hash_password
 from app.models.catalog import Branch, BranchProduct, Product, StockMovement, Store
@@ -20,6 +20,7 @@ from app.schemas.admin import (
     OfferCreate,
     OfferOut,
     ProductCreate,
+    ProductOut,
     ProductUpdate,
     StoreCreate,
     UserAdminOut,
@@ -104,11 +105,11 @@ def list_users(
 
 
 @router.patch("/users/{user_id}", response_model=UserAdminOut)
-def update_user(user_id: str, payload: UserAdminUpdate, db: DbSession):
+def update_user(user_id: str, payload: UserAdminUpdate, db: DbSession, actor: CurrentUser):
     target = db.get(User, user_id)
     if target is None:
         raise NotFound("User not found.", code="user_missing")
-    if target.id == user.id and payload.is_active is False:
+    if target.id == actor.id and payload.is_active is False:
         raise Conflict("You cannot deactivate your own account.", code="self_deactivate")
     if payload.full_name is not None:
         target.full_name = payload.full_name
@@ -206,7 +207,7 @@ def update_branch(branch_id: str, payload: dict, db: DbSession):
 
 
 # --------------------------------------------------------------- catalogue
-@router.get("/products", response_model=list[ProductCreate])
+@router.get("/products", response_model=list[ProductOut])
 def list_products(
     db: DbSession,
     q: str = Query(default="", max_length=64),
@@ -217,20 +218,7 @@ def list_products(
         like = f"%{q.lower()}%"
         stmt = stmt.where(or_(func.lower(Product.name).like(like), Product.barcode.like(q)))
     rows = db.scalars(stmt).all()
-    return [
-        ProductCreate(
-            barcode=p.barcode,
-            name=p.name,
-            brand=p.brand,
-            category=p.category,
-            hsn_code=p.hsn_code,
-            gst_percent=p.gst_percent,
-            unit=p.unit,
-            mrp_paise=p.mrp_paise,
-            is_active=p.is_active,
-        )
-        for p in rows
-    ]
+    return [ProductOut(**ProductCreate(**p.__dict__).model_dump(), id=p.id) for p in rows]
 
 
 @router.post("/products", status_code=201)

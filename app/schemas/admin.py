@@ -81,6 +81,10 @@ class ProductCreate(CamelBase):
     is_active: bool = True
 
 
+class ProductOut(ProductCreate):
+    id: str
+
+
 class ProductUpdate(CamelBase):
     name: str | None = Field(default=None, min_length=2, max_length=180)
     brand: str | None = Field(default=None, max_length=80)
