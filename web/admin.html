@@ -26,21 +26,15 @@
     <div class="card card-pad">
       <div class="field">
         <label for="gId">Mobile or email</label>
-        <input class="input" id="gId" autocomplete="username" value="admin@scan2go.test" />
+        <input class="input" id="gId" autocomplete="username" autocomplete="username" placeholder="your admin id or email" />
       </div>
       <div class="field">
         <label for="gPw">Password</label>
-        <input class="input" id="gPw" type="password" autocomplete="current-password" value="scan2go123" />
+        <input class="input" id="gPw" type="password" autocomplete="current-password" placeholder="Your password" />
       </div>
       <p class="err-text hidden" id="gErr"></p>
       <button class="btn btn-primary btn-block btn-lg mt-8" id="gGo" type="button"></button>
       <div class="divider"></div>
-      <span class="label">Demo accounts</span>
-      <div class="stack gap-8 mt-8">
-        <div class="gate-user" data-fill="admin@scan2go.test"><span class="gu-av">AD</span><span class="grow"><b>admin@scan2go.test</b><div class="gu-tag">administrator</div></span></div>
-        <div class="gate-user" data-fill="store@scan2go.test"><span class="gu-av">ST</span><span class="grow"><b>store@scan2go.test</b><div class="gu-tag">store staff</div></span></div>
-      </div>
-      <p class="hint center-text mt-12">Password <b>scan2go123</b></p>
     </div>
     <div class="row gap-10 mt-16 center">
       <a class="btn btn-ghost btn-sm" href="/">Customer app</a>
@@ -198,6 +192,24 @@
 
     <section class="panel" data-panel="reports">
       <div class="grid grid-2" id="repCards"></div>
+    </section>
+
+    <section class="panel" data-panel="feedback">
+      <div class="card card-pad">
+        <div class="row between mb-16 wrapline gap-10">
+          <h3 class="title-md">Customer feedback</h3>
+          <div class="row gap-8">
+            <select class="input" id="fbFilter" style="max-width:170px">
+              <option value="">All</option>
+              <option value="new">New</option>
+              <option value="seen">Seen</option>
+              <option value="closed">Closed</option>
+            </select>
+            <button class="btn btn-ghost btn-sm" id="fbReload" type="button">Refresh</button>
+          </div>
+        </div>
+        <div id="fbAdminList" class="stack gap-10"></div>
+      </div>
     </section>
   </main>
 </div>

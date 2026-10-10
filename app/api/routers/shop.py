@@ -11,6 +11,8 @@ from app.models.enums import CartStatus, UserRole
 from app.schemas.shop import (
     AddItemRequest,
     BranchOut,
+    CityOut,
+    StoreSearchOut,
     CartOut,
     CatalogItemOut,
     OfferChip,
@@ -31,6 +33,148 @@ from app.services.catalog import (
 )
 
 router = APIRouter(prefix="/api", tags=["shop"])
+
+
+CITY_STATE = {
+    "Bengaluru": "Karnataka", "Mumbai": "Maharashtra", "Delhi": "Delhi",
+    "Kolkata": "West Bengal", "Chennai": "Tamil Nadu", "Hyderabad": "Telangana",
+    "Pune": "Maharashtra", "Ahmedabad": "Gujarat", "Jaipur": "Rajasthan",
+    "Kochi": "Kerala", "Lucknow": "Uttar Pradesh", "Indore": "Madhya Pradesh",
+    "Coimbatore": "Tamil Nadu", "Nagpur": "Maharashtra", "Surat": "Gujarat",
+    "Chandigarh": "Punjab", "Bhopal": "Madhya Pradesh", "Patna": "Bihar",
+    "Vadodara": "Gujarat", "Nashik": "Maharashtra", "Madurai": "Tamil Nadu",
+    "Visakhapatnam": "Andhra Pradesh", "Bhubaneswar": "Odisha", "Guwahati": "Assam",
+    "Ludhiana": "Punjab", "Agra": "Uttar Pradesh", "Kanpur": "Uttar Pradesh",
+    "Thiruvananthapuram": "Kerala", "Mysuru": "Karnataka", "Hubballi": "Karnataka",
+    "Gurugram": "Haryana", "Noida": "Uttar Pradesh", "Thane": "Maharashtra",
+    "Thrissur": "Kerala", "Guntur": "Andhra Pradesh", "Vijayawada": "Andhra Pradesh",
+}
+
+# common Indian shorthand typed into search
+CITY_ALIASES = {
+    "Bengaluru": ["blr", "bangalore", "bengaluru"],
+    "Mumbai": ["mum", "bombay", "bmb"],
+    "New Delhi": ["delhi", "ndls", "ncr"],
+    "Kolkata": ["kol", "calcutta", "cal"],
+    "Chennai": ["chen", "madras"],
+    "Hyderabad": ["hyd", "hbd"],
+    "Ahmedabad": ["ahd", "amd"],
+    "Pune": ["pnq"],
+    "Jaipur": ["jai"],
+    "Kochi": ["cok", "cochin"],
+    "Coimbatore": ["cbe", "coimb"],
+    "Chandigarh": ["cha"],
+    "Bhubaneswar": ["bbs"],
+    "Thiruvananthapuram": ["tvm", "trivandrum"],
+    "Vijayawada": ["vja"],
+    "Mysuru": ["mys"],
+}
+
+
+def _store_payload(db, store) -> StoreOut:
+    branches = db.scalars(
+        select(Branch).where(Branch.store_id == store.id).order_by(Branch.city, Branch.name)
+    ).all()
+    return StoreOut(
+        id=store.id,
+        name=store.name,
+        code=store.code,
+        logo_text=store.logo_text,
+        tagline=store.tagline,
+        accent=store.accent,
+        ink=store.ink,
+        emblem=store.emblem,
+        logo_url=store.logo_url,
+        is_active=store.is_active,
+        branches=[BranchOut.model_validate(b) for b in branches],
+    )
+
+
+def _city_aliases(name: str) -> set[str]:
+    """'Bengaluru' -> blr, bengaluru, bl, beng... so typing 'blr' works."""
+    low = name.lower()
+    out = {low, low[:3], low[:2]}
+    parts = [p for p in low.replace("-", " ").split() if p]
+    if len(parts) >= 2:
+        out.add(parts[0][:3] + parts[1][:3])
+        out.add(parts[0][:3])
+    for alias in (CITY_ALIASES.get(name) or []):
+        out.add(alias.lower())
+    return out
+
+
+def matches_city(name: str, needle: str) -> bool:
+    if needle in name.lower():
+        return True
+    if needle.startswith(name.lower()[:2]) and len(needle) >= 3:
+        return True
+    return needle in _city_aliases(name)
+
+
+@router.get("/cities", response_model=list[CityOut])
+def cities(db: DbSession, q: str = Query(default="", max_length=64)):
+    """Every city that has a Scan2Go store, with the brands available there."""
+    stores = db.scalars(
+        select(Store).where(Store.is_active.is_(True)).order_by(Store.name)
+    ).all()
+    payloads = [_store_payload(db, s) for s in stores]
+
+    grouped: dict[str, list[StoreOut]] = {}
+    for p in payloads:
+        for b in p.branches:
+            if not b.is_active:
+                continue
+            grouped.setdefault(b.city, [])
+            if not any(x.id == p.id for x in grouped[b.city]):
+                grouped[b.city].append(p)
+
+    needle = q.strip().lower()
+    names = sorted(grouped.keys())
+    if needle:
+        names = [n for n in names if matches_city(n, needle)]
+
+    out: list[CityOut] = []
+    for name in names:
+        city_stores = grouped[name]
+        branch_count = sum(
+            1 for p in city_stores for b in p.branches if b.city == name and b.is_active
+        )
+        out.append(
+            CityOut(
+                name=name,
+                state=CITY_STATE.get(name, ""),
+                store_count=len(city_stores),
+                branch_count=branch_count,
+                stores=city_stores,
+            )
+        )
+    return out
+
+
+@router.get("/stores/search", response_model=StoreSearchOut)
+def search_stores(db: DbSession, q: str = Query(..., min_length=1, max_length=64)):
+    """Type-ahead over city names and brand names."""
+    needle = q.strip().lower()
+    stores = db.scalars(select(Store).where(Store.is_active.is_(True)).order_by(Store.name)).all()
+    payloads = [_store_payload(db, s) for s in stores]
+
+    matched_cities: list[str] = []
+    matched_stores: list[StoreOut] = []
+    for p in payloads:
+        hit = needle in p.name.lower() or needle in (p.code or "").lower() or needle in (p.tagline or "").lower()
+        if hit:
+            matched_stores.append(p)
+        for b in p.branches:
+            if matches_city(b.city, needle) and b.city not in matched_cities:
+                matched_cities.append(b.city)
+    matched_cities.sort()
+    return StoreSearchOut(query=q, cities=matched_cities, stores=matched_stores)
+
+
+@router.get("/stores", response_model=list[StoreOut])
+def stores(db: DbSession):
+    rows = db.scalars(select(Store).where(Store.is_active.is_(True)).order_by(Store.name)).all()
+    return [_store_payload(db, s) for s in rows]
 
 
 def _customer(user) -> None:
@@ -58,29 +202,6 @@ def require_cart(db, user, branch_header: str | None = None) -> tuple[Cart, Bran
 
 
 # ------------------------------------------------------------------ stores
-@router.get("/stores", response_model=list[StoreOut])
-def stores(db: DbSession):
-    branches = list_active_branches(db)
-    grouped: dict[str, StoreOut] = {}
-    order: list[str] = []
-    for b in branches:
-        store = db.get(Store, b.store_id)
-        if store is None:
-            continue
-        if store.id not in grouped:
-            grouped[store.id] = StoreOut(
-                id=store.id,
-                name=store.name,
-                code=store.code,
-                logo_text=store.logo_text,
-                is_active=store.is_active,
-                branches=[],
-            )
-            order.append(store.id)
-        grouped[store.id].branches.append(BranchOut.model_validate(b))
-    return [grouped[i] for i in order]
-
-
 @router.get("/branches/{branch_id}", response_model=BranchOut)
 def branch_detail(branch_id: str, db: DbSession):
     branch = db.get(Branch, branch_id)

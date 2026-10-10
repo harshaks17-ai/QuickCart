@@ -273,6 +273,47 @@
     root.style.setProperty("--brand-soft", accent + "1f");
   };
 
+  /* -------------------------------------------------------- brand emblem */
+  /* Original geometric marks, one silhouette per brand. If a store has a
+     logo_url set in the dashboard we use that image instead. */
+  const EMBLEMS = {
+    basket: '<path d="M6 20h36l-4-12H10z" fill="none" stroke-width="3"/><path d="M14 8c0-3 4-3 4 0M24 8c0-4 6-4 6 0M34 8c0-3 4-3 4 0" fill="none" stroke-width="3"/><path d="M17 20v5M27 20v5M37 20v5" stroke-width="3"/>',
+    sun: '<circle cx="24" cy="24" r="9" fill="none" stroke-width="3"/><path d="M24 4v6M24 38v6M4 24h6M38 24h6M10 10l4 4M34 34l4 4M38 10l-4 4M14 34l-4 4" stroke-width="3"/>',
+    pin: '<path d="M24 44s14-14 14-23a14 14 0 1 0-28 0c0 9 14 23 14 23z" fill="none" stroke-width="3"/><circle cx="24" cy="20" r="5" fill="none" stroke-width="3"/>',
+    star: '<path d="M24 6l5.4 11.6 12.6 1.6-9.3 8.8 2.4 12.6L24 34.6 12.9 40.6l2.4-12.6L6 19.2l12.6-1.6z" fill="none" stroke-width="3"/>',
+    bag: '<path d="M12 18h24l-2 24H14z" fill="none" stroke-width="3"/><path d="M19 18v-4a5 5 0 0 1 10 0v4" fill="none" stroke-width="3"/>',
+    leaf: '<path d="M40 8C22 8 10 18 10 32c0 4 1 6 1 6s2-14 14-19c-9 6-11 18-11 18s18 4 25-13c1-4 1-16 1-16z" fill="none" stroke-width="3"/>',
+    box: '<path d="M8 17l16-9 16 9v18l-16 9-16-9z" fill="none" stroke-width="3"/><path d="M8 17l16 9 16-9M24 26v18" fill="none" stroke-width="3"/>',
+    bolt: '<path d="M27 4L12 27h10l-3 17 15-23H24z" fill="none" stroke-width="3"/>',
+    hanger: '<path d="M24 12a4 4 0 0 1 4 4c0 3-4 3-4 6" fill="none" stroke-width="3"/><path d="M24 22L7 38c-2 2 0 5 3 5h28c3 0 5-3 3-5z" fill="none" stroke-width="3"/>',
+    cart: '<path d="M8 10h6l5 22h19l5-16H15" fill="none" stroke-width="3"/><circle cx="21" cy="40" r="3" fill="none" stroke-width="3"/><circle cx="36" cy="40" r="3" fill="none" stroke-width="3"/>',
+    lotus: '<path d="M24 40c-8 0-14-6-14-13 0-6 5-11 11-12 0-5 1-9 3-9s3 4 3 9c6 1 11 6 11 12 0 7-6 13-14 13z" fill="none" stroke-width="3"/><path d="M10 27c-3-2-4-5-4-8 4 0 7 2 9 5M38 27c3-2 4-5 4-8-4 0-7 2-9 5" fill="none" stroke-width="3"/>',
+    wheat: '<path d="M24 44V14" stroke-width="3"/><path d="M24 20c-6-2-8-6-8-10 5 0 8 3 8 7zM24 20c6-2 8-6 8-10-5 0-8 3-8 7zM24 30c-6-2-8-6-8-10 5 0 8 3 8 7zM24 30c6-2 8-6 8-10-5 0-8 3-8 7z" fill="none" stroke-width="3"/>',
+    lens: '<circle cx="24" cy="24" r="14" fill="none" stroke-width="3"/><path d="M12 24h24" stroke-width="3"/>',
+  };
+
+  S.emblem = function (store, cls) {
+    if (store && store.logo_url) {
+      return '<img class="' + (cls || "bc-logo") + '" src="' + store.logo_url +
+        '" alt="' + String(store.name || "").replace(/[<>&"]/g, "") + '" loading="lazy" />';
+    }
+    const key = (store && store.emblem) || "lens";
+    const body = EMBLEMS[key] || EMBLEMS.lens;
+    const id = "em" + Math.random().toString(36).slice(2, 8);
+    const accent = (store && store.accent) || "#FF5A1F";
+    return (
+      '<span class="' + (cls || "bc-logo") + '" data-emblem="' + key + '">' +
+      '<svg viewBox="0 0 48 48" fill="none" stroke="' + accent + '" stroke-linecap="round" stroke-linejoin="round" ' +
+      'style="width:100%;height:100%">' +
+      '<defs><linearGradient id="' + id + '" x1="0" y1="0" x2="1" y2="1">' +
+      '<stop offset="0%" stop-color="' + accent + '"/><stop offset="100%" stop-color="' +
+      ((store && store.ink) || "#14181F") + '"/></linearGradient></defs>' +
+      '<g fill="none">' + body.replace(/stroke-width="3"/g, "") + "</g>" +
+      '<g stroke="url(#' + id + ')" stroke-width="3">' + body + "</g>" +
+      "</svg></span>"
+    );
+  };
+
   /* --------------------------------------------------------------- toasts */
   S.toast = function (message, kind, ms) {
     let host = S.$(".toasts");

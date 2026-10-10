@@ -22,6 +22,8 @@ class Store(Base, TimestampMixin):
     tagline: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     accent: Mapped[str] = mapped_column(String(9), nullable=False, default="#FF5A1F")
     ink: Mapped[str] = mapped_column(String(9), nullable=False, default="#14181F")
+    emblem: Mapped[str] = mapped_column(String(16), nullable=False, default="lens")
+    logo_url: Mapped[str | None] = mapped_column(String(400))
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     branches = relationship("Branch", back_populates="store", cascade="all, delete-orphan")

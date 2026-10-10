@@ -43,12 +43,23 @@ function stubFetch() {
     if (u.includes("/api/staff/sales")) return json(200, { branch_id: "b1", branch_name: "Central", from_date: "2026-09-10", to_date: "2026-10-10", orders_count: 12, items_count: 30, gross_paise: 900000, discount_paise: 40000, gst_paise: 30000, net_paise: 890000, top_sellers: [{ product_id: "p1", name: "Amul Milk", barcode: "1", units_sold: 12, revenue_paise: 9000, discount_paise: 400 }] });
     if (u.includes("/api/staff/movements")) return json(200, [{ created_at: new Date().toISOString(), product: "Amul Milk", delta: -2, balance_after: 4, reason: "sale", note: "Order CEN-O1", order_id: "o1" }]);
     if (u.includes("/api/staff/exit/verify")) return json(200, { valid: true, message: "Exit approved", order_no: "CEN-O000001", bill_no: "CEN-000001", total_paise: 105, item_count: 2, paid_via: "online", customer_name: "Test User", used_at: new Date().toISOString() });
+    if (u.includes("/api/admin/feedback")) return json(200, [{ id: "fb1", category: "scanner", rating: 4, message: "Scanner is aligned now", context: "DMart", status: "new", created_at: new Date().toISOString() }]);
     if (u.includes("/api/admin/overview")) return json(200, { customers_total: 12, customers_active: 11, stores_total: 1, branches_total: 2, staff_total: 1, products_total: 29, orders_total: 40, orders_today: 3, revenue_today_paise: 12000, revenue_month_paise: 450000, pending_cash_orders: 1, low_stock_items: 2 });
     if (u.includes("/api/admin/reports/sales")) return json(200, [{ branch_id: "b1", branch_name: "Central", from_date: "a", to_date: "b", orders_count: 20, items_count: 50, gross_paise: 900000, discount_paise: 40000, gst_paise: 30000, net_paise: 890000, top_sellers: [{ product_id: "p1", name: "Amul Milk", barcode: "1", units_sold: 12, revenue_paise: 9000, discount_paise: 400 }] }]);
     if (u.includes("/api/admin/users")) return json(200, { users: [{ id: "u1", role: "customer", email: "a@b.c", phone: "9000000003", full_name: "Test User", is_active: true, branch_id: null, branch_name: null, created_at: new Date().toISOString(), last_login_at: new Date().toISOString() }], total: 1 });
     if (u.includes("/api/admin/stores")) return json(200, [{ id: "s1", name: "Scan2Go Mart", code: "S2G", logo_text: "S2G", is_active: true, branches: [{ id: "b1", name: "Central", code: "CEN", address: "x", city: "Mumbai", pincode: "400053", phone: "1", gstin: "g", counter_count: 1, is_active: true, store_id: "s1" }] }]);
     if (u.includes("/api/admin/products")) return json(200, [{ barcode: "8901234567890", name: "Amul Milk", brand: "Amul", category: "Dairy", hsn_code: "", gst_percent: 5, unit: "pc", mrp_paise: 2800, is_active: true }]);
     if (u.includes("/api/admin/offers")) return json(200, [{ id: "o1", name: "Dairy Saver", description: "", offer_type: "percent", branch_id: null, discount_percent: 5, discount_paise: 0, buy_qty: 0, get_qty: 0, combo_price_paise: 0, priority: 10, is_stackable: false, max_discount_paise: null, is_active: true, product_ids: ["p1"] }]);
+    if (u.includes("/api/auth/otp/request")) return json(200, { sent: true, expires_in: 360, phone_masked: "98******90", dev_code: "123456" });
+    if (u.includes("/api/auth/feedback")) return json(200, { id: "f1", category: "general", rating: 0, message: "Test", context: null, status: "new", created_at: new Date().toISOString() });
+    if (u.includes("/api/feedback/mine")) return json(200, [{ id: "f1", category: "general", rating: 4, message: "Scanned fine", context: null, status: "new", created_at: new Date().toISOString() }]);
+    if (u.includes("/api/cities")) return json(200, [{ name: "Bengaluru", state: "Karnataka", store_count: 2, branch_count: 3, stores: [
+      { id: "s1", name: "DMart", code: "DM", logo_text: "DM", tagline: "Everyday low price", accent: "#E23744", ink: "#8C1119", emblem: "basket", logo_url: null, is_active: true, branches: [
+        { id: "b1", name: "DMart Gandhinagar", code: "DM-AHM-01", address: "Sachivalaya Complex", city: "Ahmedabad", pincode: "380009", phone: "1", gstin: "g", counter_count: 1, is_active: true, store_id: "s1" },
+        { id: "b1b", name: "DMart Banashankari", code: "DM-BLR-01", address: "DC White Complex", city: "Bengaluru", pincode: "560070", phone: "2", gstin: "g", counter_count: 1, is_active: true, store_id: "s1" }] },
+      { id: "s3", name: "Big Bazaar", code: "BB", logo_text: "BB", tagline: "Shop more, pay less", accent: "#E4002B", ink: "#7A0018", emblem: "sun", logo_url: null, is_active: true, branches: [
+        { id: "b3", name: "Big Bazaar Lalbagh", code: "BB-BLR-01", address: "Garuda Mall", city: "Bengaluru", pincode: "560004", phone: "3", gstin: "g", counter_count: 1, is_active: true, store_id: "s3" }] }] }]);
+    if (u.includes("/api/stores/search")) return json(200, { query: "blr", cities: ["Bengaluru"], stores: [] });
     if (u.includes("/api/stores")) return json(200, [
       { id: "s1", name: "DMart", code: "DM", logo_text: "DM", tagline: "Everyday low price", accent: "#E23744", ink: "#8C1119", is_active: true, branches: [
         { id: "b1", name: "DMart Andheri West", code: "DM-MUM-01", address: "Cross Road A, Lokhandwala", city: "Mumbai", pincode: "400053", phone: "1", gstin: "g", counter_count: 1, is_active: true, store_id: "s1" },
@@ -121,53 +132,99 @@ async function run(file) {
 
   // exercise a few interactions on the customer app
   if (file === "index.html") {
-    const splash = doc.querySelector("#splash");
-    logs.push("index: splash present = " + !!splash);
-    const login = doc.querySelector("#loginForm");
-    if (login) {
-      doc.querySelector("#loginId").value = "9000000003";
-      doc.querySelector("#loginPw").value = "scan2go123";
-      login.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true }));
-      await new Promise((r) => setTimeout(r, 2600));
+    logs.push("index: splash present = " + !!doc.querySelector("#splash"));
+    logs.push("index: google option = " + !!doc.querySelector("#btnGoogle"));
+    logs.push("index: apple option = " + !!doc.querySelector("#btnApple"));
+    logs.push("index: otp option = " + !!doc.querySelector("#btnOtpSend"));
+    logs.push("index: profile button = " + !!doc.querySelector("#btnProfile"));
+    logs.push("index: no demo password in page = " + (doc.body.innerHTML.indexOf("scan2go123") === -1));
+
+    const details = doc.querySelector(".pw-details");
+    if (details) details.open = true;
+    const pwId = doc.querySelector("#pwId");
+    const pwPw = doc.querySelector("#pwPw");
+    if (pwId && pwPw) {
+      pwId.value = "customer@scan2go.test";
+      pwPw.value = "scan2go123";
+      doc.querySelector("#btnPwLogin").dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 1200));
     }
-    logs.push("index: active view = " + (doc.querySelector(".view.active") || {}).id);
-    const brandCard = doc.querySelector(".brand-card");
-    logs.push("index: brand cards = " + doc.querySelectorAll(".brand-card").length);
-    if (brandCard) {
-      brandCard.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 700));
-      logs.push("index: after brand pick = " + (doc.querySelector(".view.active") || {}).id +
-        " locations=" + doc.querySelectorAll(".branch-row").length);
-      const br = doc.querySelector(".branch-row");
-      if (br) {
-        br.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
-        await new Promise((r) => setTimeout(r, 900));
-        const scanView = doc.querySelector("#view-scan");
-        logs.push("index: toasts after branch click = " +
-          JSON.stringify(Array.from(doc.querySelectorAll(".toast")).map((t) => t.textContent.trim())));
-        logs.push("index: scan view active = " + (scanView.classList.contains("active")) +
-          " cartLines=" + doc.querySelectorAll("#cartLines .line").length);
-        const modalBtn = doc.querySelector("#btnManual");
-        if (modalBtn) modalBtn.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
-        await new Promise((r) => setTimeout(r, 250));
-        logs.push("index: modal open = " + !doc.querySelector("#modalRoot").hidden);
-        const x = doc.querySelector("#modalX");
-        if (x) x.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
-        await new Promise((r) => setTimeout(r, 250));
-        logs.push("index: modal closed by X = " + doc.querySelector("#modalRoot").hidden);
-        const sx = doc.querySelector("#scanClose");
-        if (sx) sx.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
-        await new Promise((r) => setTimeout(r, 400));
-        logs.push("index: scanner X -> " + (doc.querySelector(".view.active") || {}).id);
+    logs.push("index: after login view = " + (doc.querySelector(".view.active") || {}).id);
+    logs.push("index: topbar visible = " + !doc.querySelector("#topbar").hidden);
+
+    const ph = doc.querySelector("#phInput");
+    if (ph) { ph.value = "9876543210"; ph.dispatchEvent(new dom.window.Event("input", { bubbles: true })); }
+    doc.querySelector("#btnOtpSend").dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 600));
+    logs.push("index: otp step shown = " + !doc.querySelector("#otpStep").classList.contains("hidden"));
+    doc.querySelector("#btnOtpBack").dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+
+    await new Promise((r) => setTimeout(r, 700));
+    logs.push("index: cities rendered = " + doc.querySelectorAll("#cityGrid .city-card").length);
+    const search = doc.querySelector("#citySearch");
+    search.value = "blr";
+    search.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 700));
+    logs.push("index: search chips = " + doc.querySelectorAll("#searchResults .city-chip").length);
+    const chip = doc.querySelector("#searchResults .city-chip");
+    if (chip) {
+      chip.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 800));
+      logs.push("index: store view = " + (doc.querySelector(".view.active") || {}).id +
+        " stores=" + doc.querySelectorAll("#storeList .store-row").length +
+        " emblems=" + doc.querySelectorAll("#storeList .store-logo svg, #storeList .store-logo img").length);
+      const store = doc.querySelector("#storeList .store-row");
+      if (store) {
+        store.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 700));
+        logs.push("index: branch view = " + (doc.querySelector(".view.active") || {}).id +
+          " locations=" + doc.querySelectorAll("#branchList .branch-row").length);
+        const br = doc.querySelector("#branchList .branch-row");
+        if (br) {
+          br.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+          await new Promise((r) => setTimeout(r, 1000));
+          logs.push("index: scan view active = " +
+            doc.querySelector("#view-scan").classList.contains("active") +
+            " cartLines=" + doc.querySelectorAll("#cartLines .line").length);
+          logs.push("index: scanner halves = " +
+            (doc.querySelector(".scanner-half") ? 1 : 0) + (doc.querySelector(".cart-half") ? 1 : 0));
+          logs.push("index: reticle aligned = " +
+            (doc.querySelector("#scanFrame").style.getPropertyValue("--qr-w") !== ""));
+          const mb = doc.querySelector("#btnManual");
+          if (mb) mb.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+          await new Promise((r) => setTimeout(r, 250));
+          logs.push("index: modal open = " + !doc.querySelector("#modalRoot").hidden);
+          doc.querySelector("#modalX").dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+          await new Promise((r) => setTimeout(r, 250));
+          logs.push("index: modal closed by X = " + doc.querySelector("#modalRoot").hidden);
+        }
       }
     }
-    logs.push("index: topbar visible = " + !doc.querySelector("#topbar").hidden);
+
+    const pf = doc.querySelector("#btnProfile");
+    if (pf) pf.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 800));
+    logs.push("index: profile view = " + (doc.querySelector(".view.active") || {}).id);
+    logs.push("index: feedback form = " + !!doc.querySelector("#btnFeedback"));
+    logs.push("index: profile options = " + doc.querySelectorAll("#view-profile .list-btn").length);
+    const msg = doc.querySelector("#fbMessage");
+    if (msg) {
+      msg.value = "Testing the feedback form end to end";
+      doc.querySelector("#btnFeedback").dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 700));
+      logs.push("index: feedback rows = " + doc.querySelectorAll("#fbHistory .fb-row").length);
+    }
   }
 
   if (file === "staff.html") {
-    const btn = doc.querySelector("#gGo");
-    if (btn) btn.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
-    await new Promise((r) => setTimeout(r, 500));
+    const gId = doc.querySelector("#gId");
+    const gPw = doc.querySelector("#gPw");
+    if (gId && gPw) {
+      gId.value = "store@scan2go.test";
+      gPw.value = "scan2go123";
+      doc.querySelector("#gGo").dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 800));
+    }
     logs.push("staff: console visible = " + !doc.querySelector("#app").hidden);
     for (const p of ["exit", "cash", "inventory", "restock", "sales", "overview"]) {
       const b = doc.querySelector('.side-nav button[data-nav="' + p + '"]');
@@ -188,11 +245,16 @@ async function run(file) {
   }
 
   if (file === "admin.html") {
-    const btn = doc.querySelector("#gGo");
-    if (btn) btn.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
-    await new Promise((r) => setTimeout(r, 500));
+    const gId = doc.querySelector("#gId");
+    const gPw = doc.querySelector("#gPw");
+    if (gId && gPw) {
+      gId.value = "admin@scan2go.test";
+      gPw.value = "scan2go123";
+      doc.querySelector("#gGo").dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 800));
+    }
     logs.push("admin: console visible = " + !doc.querySelector("#app").hidden);
-    for (const p of ["users", "stores", "catalogue", "offers", "reports", "overview"]) {
+    for (const p of ["users", "stores", "catalogue", "offers", "reports", "feedback", "overview"]) {
       const b = doc.querySelector('.side-nav button[data-nav="' + p + '"]');
       if (b) b.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
       await new Promise((r) => setTimeout(r, 300));

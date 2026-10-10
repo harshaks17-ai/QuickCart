@@ -69,17 +69,21 @@ check("health", st == 200 and data.get("status") == "ok", str(data.get("gateway"
 
 st, stores = req("/api/stores")
 check("stores", st == 200 and len(stores) >= 1, f"{len(stores) if isinstance(stores, list) else stores}")
-check("8 supermarket brands", len(stores) == 8, str(len(stores)))
+check("12 supermarket brands", len(stores) == 12, str(len(stores)))
 check("brand colours present", all(s.get("accent") for s in stores), "")
-check("25 branches total", sum(len(s["branches"]) for s in stores) == 25,
+check("49 branches total", sum(len(s["branches"]) for s in stores) == 49,
       str(sum(len(s["branches"]) for s in stores)))
 
 st, cust = req("/api/auth/login", "POST", {"identifier": "customer@scan2go.test", "password": PASSWORD})
 check("customer login", st == 200, str(cust)[:80])
 ct = cust["access_token"]
 
-branch = stores[0]["branches"][0]
+st, staff_pre = req("/api/auth/login", "POST", {"identifier": "store@scan2go.test", "password": PASSWORD})
+staff_branch_id = staff_pre["user"]["branch_id"]
+
+branch = next(b for s in stores for b in s["branches"] if b["id"] == staff_branch_id)
 branch_id = branch["id"]
+check("customer uses the staff branch", branch_id == staff_branch_id, branch["name"])
 
 
 def codes_at(cid, limit=4):
@@ -159,7 +163,7 @@ check("admin users", st == 200, str(users.get("total")))
 st, offers = req("/api/admin/offers", "GET", None, at)
 check("admin offers", st == 200 and len(offers) >= 16, str(len(offers) if isinstance(offers, list) else offers))
 st, storesA = req("/api/admin/stores", "GET", None, at)
-check("admin stores", st == 200 and len(storesA) == 8, str(len(storesA) if isinstance(storesA, list) else storesA))
+check("admin stores", st == 200 and len(storesA) == 12, str(len(storesA) if isinstance(storesA, list) else storesA))
 st, mv = req("/api/staff/movements", "GET", None, stt)
 check("staff movements", st == 200, str(st))
 

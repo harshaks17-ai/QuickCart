@@ -13,6 +13,7 @@
     ["catalogue", "box", "Catalogue"],
     ["offers", "tag", "Offers"],
     ["reports", "bolt", "Reports"],
+    ["feedback", "send", "Feedback"],
   ];
 
   async function boot() {
@@ -41,6 +42,8 @@
       toast("Checked " + r.checked + " payment(s), confirmed " + r.confirmed, "ok");
       go("overview");
     });
+    $("#fbFilter").addEventListener("change", loadFeedback);
+    $("#fbReload").addEventListener("click", loadFeedback);
     $("#btnCleanup").addEventListener("click", async () => {
       const r = await post("/api/admin/cleanup/carts", {});
       toast(r.abandoned + " abandoned cart(s) closed", "ok");
@@ -130,6 +133,7 @@
     if (key === "catalogue") loadProducts();
     if (key === "offers") loadOffers();
     if (key === "reports") loadReports();
+    if (key === "feedback") loadFeedback();
   }
 
   /* -------------------------------------------------------------- overview */
@@ -434,6 +438,58 @@ state.stores.forEach((s, i) => {
   function tile(k, v) {
     return '<div class="card-glass card-pad"><div class="label">' + esc(k) + "</div>" +
       '<div class="mono tnum" style="font-size:16px;margin-top:4px">' + esc(v) + "</div></div>";
+  }
+
+  async function loadFeedback() {
+    const host = S.clear($("#fbAdminList"));
+    host.appendChild(el("div", { class: "skeleton", style: "height:80px" }));
+    try {
+      const status = $("#fbFilter").value;
+      const rows = await get("/api/admin/feedback" + (status ? "?status=" + status : ""));
+      S.clear(host);
+      if (!rows.length) {
+        host.appendChild(el("div", { class: "center-text text-dim", text: "No feedback yet." }));
+        return;
+      }
+      rows.forEach((r) => {
+        const badge = r.status === "new" ? "badge-warn" : r.status === "closed" ? "badge-danger" : "badge-ok";
+        const stars = r.rating
+          ? '<div class="rating-row mt-8">' + Array.from({ length: r.rating }, () => icon("star")).join("") + "</div>"
+          : "";
+        const row = el("div", { class: "card-glass card-pad" });
+        row.innerHTML =
+          '<div class="row between gap-10"><div class="row gap-8"><span class="badge badge-brand">' +
+          esc(r.category) + '</span><span class="badge ' + badge + '">' + esc(r.status) +
+          '</span></div><small class="text-dim">' + esc(date(r.created_at, true)) + "</small></div>" +
+          '<p class="text-sm" style="margin-top:8px">' + esc(r.message) + "</p>" +
+          (r.context ? '<small class="text-dim">' + esc(r.context) + "</small>" : "") +
+          stars;
+        const act = el("div", { class: "row gap-8 mt-8" });
+        if (r.status === "new") {
+          const seen = el("button", { class: "btn btn-ghost btn-sm", type: "button", text: "Mark seen" });
+          seen.addEventListener("click", () => setFeedbackStatus(r.id, "seen", loadFeedback));
+          act.appendChild(seen);
+        }
+        if (r.status !== "closed") {
+          const close = el("button", { class: "btn btn-ok btn-sm", type: "button", text: "Close" });
+          close.addEventListener("click", () => setFeedbackStatus(r.id, "closed", loadFeedback));
+          act.appendChild(close);
+        }
+        row.appendChild(act);
+        host.appendChild(row);
+      });
+    } catch (e) {
+      S.clear(host);
+      host.appendChild(el("div", { class: "text-dim", text: e.message }));
+    }
+  }
+
+  async function setFeedbackStatus(id, status, after) {
+    try {
+      await patch("/api/admin/feedback/" + id, { status: status });
+      toast("Feedback updated", "ok");
+      if (after) after();
+    } catch (e) { toast(e.message, "err"); }
   }
 
   /* ----------------------------------------------------------------- utils */

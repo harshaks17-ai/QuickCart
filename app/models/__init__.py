@@ -23,7 +23,7 @@ from app.models.order import (
     Payment,
     WebhookEvent,
 )
-from app.models.user import RefreshToken, User
+from app.models.user import Feedback, OAuthIdentity, OtpRequest, RefreshToken, User
 
 __all__ = [
     "AppSetting",
@@ -41,6 +41,9 @@ __all__ = [
     "Offer",
     "OfferProduct",
     "OfferType",
+    "Feedback",
+    "OAuthIdentity",
+    "OtpRequest",
     "Order",
     "OrderItem",
     "OrderStatus",

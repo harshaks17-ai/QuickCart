@@ -83,9 +83,18 @@ def branch_id(client) -> str:
 
 
 @pytest.fixture()
-def branch(client) -> dict:
+def branch(client, staff) -> dict:
+    """The branch the seeded store staff belongs to, so staff and customer agree."""
+    me = client.get("/api/auth/me", headers=staff).json()
+    branch_id = me.get("branch_id")
     stores = client.get("/api/stores").json()
-    return {"store": stores[0], "branch": stores[0]["branches"][0], "id": stores[0]["branches"][0]["id"]}
+    found = None
+    for store in stores:
+        for b in store["branches"]:
+            if b["id"] == branch_id:
+                found = (store, b)
+    store, b = found or (stores[0], stores[0]["branches"][0])
+    return {"store": store, "branch": b, "id": b["id"]}
 
 
 @pytest.fixture()
@@ -96,7 +105,7 @@ def sample_barcodes(client, branch, customer) -> list[str]:
 
 
 @pytest.fixture()
-def cart(client, customer, branch_id):
-    res = client.post("/api/cart/select-branch", json={"branch_id": branch_id}, headers=customer)
+def cart(client, customer, branch):
+    res = client.post("/api/cart/select-branch", json={"branch_id": branch["id"]}, headers=customer)
     assert res.status_code == 200, res.text
     return res.json()["cart_id"]

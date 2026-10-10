@@ -21,9 +21,9 @@ def codes_at(client, branch_id, limit=5, headers=None):
     return [i["barcode"] for i in found.get("items", [])]
 
 
-def pay_order(client, headers, codes=None, key=None):
+def pay_order(client, headers, codes=None, key=None, branch=None):
     """Create a fresh basket and check out online through the test gateway."""
-    branch = branch_of(client)
+    branch = branch or branch_of(client)
     client.post("/api/cart/select-branch", json={"branch_id": branch["id"]}, headers=headers)
     for code in codes or codes_at(client, branch["id"], 4, headers):
         res = client.post("/api/cart/items", json={"barcode": code, "qty": 1}, headers=headers)
@@ -122,7 +122,7 @@ def test_branch_selection_and_empty_cart(client, customer, branch_id):
     assert res.json()["item_count"] == 0
 
 
-def test_add_scan_and_remove(client, customer, cart, branch, sample_barcodes):
+def test_add_scan_and_remove(client, customer, cart, sample_barcodes):
     for code in sample_barcodes:
         res = client.post("/api/cart/items", json={"barcode": code, "qty": 1}, headers=customer)
         assert res.status_code == 200
@@ -205,8 +205,8 @@ def test_online_payment_flow_and_exit_pass(client, customer):
     assert again.json()["bill"]["bill_no"] == paid["bill"]["bill_no"]
 
 
-def test_exit_pass_is_single_use(client, customer, staff):
-    body = pay_order(client, customer)
+def test_exit_pass_is_single_use(client, customer, staff, branch):
+    body = pay_order(client, customer, branch=branch)
     confirm(client, customer, body["payment"])
     code = client.get("/api/orders/" + body["order"]["order_id"], headers=customer).json()["exit_token"]["code"]
 
@@ -220,8 +220,8 @@ def test_exit_pass_is_single_use(client, customer, staff):
     assert second.json()["error"]["code"] == "exit_token_used"
 
 
-def test_tampered_exit_pass_rejected(client, customer, staff):
-    body = pay_order(client, customer)
+def test_tampered_exit_pass_rejected(client, customer, staff, branch):
+    body = pay_order(client, customer, branch=branch)
     confirm(client, customer, body["payment"])
     code = client.get("/api/orders/" + body["order"]["order_id"], headers=customer).json()["exit_token"]["code"]
     payload, sig = code.split(".")
@@ -230,8 +230,7 @@ def test_tampered_exit_pass_rejected(client, customer, staff):
     assert res.status_code == 404
 
 
-def test_cash_order_needs_staff_confirmation(client, customer, staff):
-    branch = branch_of(client)
+def test_cash_order_needs_staff_confirmation(client, customer, staff, branch):
     client.post("/api/cart/select-branch", json={"branch_id": branch["id"]}, headers=customer)
     for code in codes_at(client, branch["id"], 2, customer):
         client.post("/api/cart/items", json={"barcode": code, "qty": 1}, headers=customer)
@@ -276,10 +275,9 @@ def test_empty_cart_cannot_check_out(client, customer):
     assert res.status_code in (404, 409)
 
 
-def test_stock_drops_only_after_payment(client, customer, staff):
-    branch = branch_of(client)
+def test_stock_drops_only_after_payment(client, customer, staff, branch):
     code = codes_at(client, branch["id"], 1, customer)[0]
-    body = pay_order(client, customer, codes=[code], key="stock-" + uuid.uuid4().hex[:8])
+    body = pay_order(client, customer, codes=[code], key="stock-" + uuid.uuid4().hex[:8], branch=branch)
     before = _stock(client, staff, code)
     client.get("/api/checkout/status/" + body["order"]["order_id"], headers=customer)
     assert _stock(client, staff, code) == before

@@ -46,6 +46,36 @@ class RefreshRequest(CamelBase):
     refresh_token: str = Field(min_length=10, max_length=4096)
 
 
+class OtpRequestIn(CamelBase):
+    phone: str = Field(min_length=10, max_length=15)
+
+    @field_validator("phone")
+    @classmethod
+    def _phone(cls, v: str) -> str:
+        return validate_phone(v)
+
+
+class OtpRequestOut(CamelBase):
+    sent: bool = True
+    expires_in: int
+    phone_masked: str
+    dev_code: str | None = None
+
+
+class OtpVerifyIn(CamelBase):
+    phone: str = Field(min_length=10, max_length=15)
+    code: str = Field(min_length=4, max_length=8, pattern="^[0-9]+$")
+
+    @field_validator("phone")
+    @classmethod
+    def _phone(cls, v: str) -> str:
+        return validate_phone(v)
+
+
+class ProviderTokenIn(CamelBase):
+    id_token: str = Field(min_length=20, max_length=4096)
+
+
 class LogoutRequest(CamelBase):
     refresh_token: str | None = Field(default=None, max_length=4096)
 

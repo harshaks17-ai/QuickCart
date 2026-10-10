@@ -15,8 +15,24 @@ class StoreOut(ORMBase):
     tagline: str = ""
     accent: str = "#FF5A1F"
     ink: str = "#14181F"
+    emblem: str = "lens"
+    logo_url: str | None = None
     is_active: bool
     branches: list["BranchOut"] = []
+
+
+class CityOut(CamelBase):
+    name: str
+    state: str
+    store_count: int
+    branch_count: int
+    stores: list["StoreOut"] = []
+
+
+class StoreSearchOut(CamelBase):
+    query: str
+    cities: list[str] = []
+    stores: list[StoreOut] = []
 
 
 class BranchOut(ORMBase):

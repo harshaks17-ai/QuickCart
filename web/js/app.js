@@ -4,8 +4,11 @@
 
   const { $, $$, el, get, post, put, money, rupee, date, timeLeft, toast, icon, session } = S;
 
+  const GOOGLE_CLIENT_ID = "";
   const state = {
     view: null,
+    cities: [],
+    city: null,
     stores: [],
     store: null,
     branch: null,
@@ -19,15 +22,14 @@
     pendingOrder: null,
     payPoll: null,
     passTimer: null,
-    splashDone: false,
+    otpPhone: "",
+    rating: 0,
   };
 
   /* ================================================================ splash */
   function runSplash() {
-    const mark = $("#splashMark");
-    mark.innerHTML = S.logo({ id: "sp", accent: "#FF5A1F", accent2: "#0E8F8F" });
+    $("#splashMark").innerHTML = S.logo({ id: "sp", accent: "#FF5A1F", accent2: "#0E8F8F" });
     $("#authMark").innerHTML = S.logo({ id: "au", accent: "#FF5A1F", accent2: "#0E8F8F", spin: false });
-
     const steps = ["Waking the scanners", "Loading store catalogue", "Securing the payment line", "Ready"];
     let i = 0;
     const tick = setInterval(() => {
@@ -35,42 +37,44 @@
       const node = $("#splashStep");
       if (node) node.textContent = steps[i];
     }, 520);
-
     return new Promise((resolve) => {
       setTimeout(() => {
         clearInterval(tick);
         $("#splash").classList.add("done");
-        setTimeout(() => { state.splashDone = true; resolve(); }, 520);
-      }, 2000);
+        setTimeout(resolve, 500);
+      }, 1900);
     });
   }
 
   /* ================================================================ views */
   function show(name) {
     const next = $("#view-" + name);
-    if (!next || state.view === name) return;
+    if (!next) return;
+    if (state.view === name) return;
     const prev = state.view ? $("#view-" + state.view) : null;
     if (prev) {
       prev.classList.add("leaving");
-      setTimeout(() => prev.classList.remove("active", "leaving"), 260);
+      setTimeout(() => prev.classList.remove("active", "leaving"), 250);
     }
     setTimeout(() => {
       next.classList.add("active");
       window.scrollTo({ top: 0 });
-    }, prev ? 150 : 0);
+    }, prev ? 140 : 0);
 
     state.view = name;
     $("#topbar").hidden = !isSignedIn();
     stopTimers();
 
-    if (name === "auth") stopCamera();
-    if (name === "brands") { S.brandVars(state.store); loadStores(); }
+    if (name !== "scan") stopCamera();
+    if (name === "cities") loadCities();
+    if (name === "stores") renderStores();
     if (name === "branches") renderBranchView();
     if (name === "scan") startCamera();
-    else if (name !== "scan") stopCamera();
     if (name === "checkout") renderCheckout();
     if (name === "orders") loadOrders();
     if (name === "bill") renderBill();
+    if (name === "profile") renderProfile();
+    if (name === "auth") resetAuthErrors();
   }
 
   function stopTimers() {
@@ -85,16 +89,17 @@
   /* ================================================================== boot */
   async function boot() {
     S.ripple(document);
-    S.parallax(document.documentElement);
-
     icons();
     wireAuth();
+    wireCities();
+    wireStores();
+    wireBranches();
     wireScan();
     wireCheckout();
     wireBill();
+    wireProfile();
     wireNav();
 
-    // resolve the session first so the splash never covers a ready screen
     let me = null;
     if (session.access) {
       try { me = await get("/api/auth/me"); } catch (e) { session.clear(); }
@@ -102,9 +107,10 @@
 
     await runSplash();
 
-    if (me) onSignedIn(me, true);
+    if (me) onSignedIn(me);
     else show("auth");
 
+    loadAuthMethods();
     S.registerSW();
 
     window.addEventListener("s2g:signed-out", () => {
@@ -116,130 +122,249 @@
   }
 
   function icons() {
-    const set = {
-      "#btnBrandHome": "store", "#btnOrders": "history", "#btnLogout": "logout",
-      "#brBack": "arrowLeft", "#coBack": "arrowLeft", "#orBack": "arrowLeft",
-      "#btnPay": "shield", "#btnPdf": "download", "#btnNewScan": "scan",
-      "#btnBillOrders": "history", "#btnRefreshPass": "refresh", "#btnCheckout": "bolt",
-      "#btnAuth": ["user", "Sign in"], "#btnSimPay": "bolt", "#btnCancelPay": "x",
-      "#btnManual": "keyboard", "#btnFlip": "camera", "#scanClose": "x",
+    const simple = {
+      "#btnHome": "pin", "#btnOrders": "history", "#brBack": "arrowLeft",
+      "#stBack": "arrowLeft", "#coBack": "arrowLeft", "#orBack": "arrowLeft",
+      "#pfBack": "arrowLeft", "#modalX": "x", "#btnPay": "shield",
+      "#btnProfile": "user", "#citySearchIcon": "search", "#storeSearchIcon": "search",
+      "#citySearchClear": "x", "#btnStartScan": "scan",
+      "#pfOrdersIc": "receipt", "#pfStoreIc": "pin", "#pfHelpIc": "info", "#pfOutIc": "logout",
+      "#pfChev1": "arrowRight", "#pfChev2": "arrowRight", "#pfChev3": "arrowRight", "#pfChev4": "arrowRight",
     };
-    Object.keys(set).forEach((sel) => {
+    Object.keys(simple).forEach((sel) => {
       const node = $(sel);
-      if (!node) return;
-      const v = set[sel];
-      const name = Array.isArray(v) ? v[0] : v;
-      node.innerHTML = icon(name);
-      if (Array.isArray(v)) node.insertAdjacentHTML("beforeend", '<span class="sr-only">' + v[1] + "</span>");
+      if (node && node.tagName.toLowerCase() !== "button") node.innerHTML = icon(simple[sel]);
     });
-    $("#btnManual").innerHTML = icon("keyboard") + "<span>Type code</span>";
     $("#btnFlip").innerHTML = icon("camera") + "<span>Flip</span>";
+    $("#btnManual").innerHTML = icon("keyboard") + "<span>Type code</span>";
     $("#btnCheckout").innerHTML = icon("bolt") + "<span>Checkout</span>";
     $("#btnPay").innerHTML = icon("shield") + "<span>Pay securely</span>";
     $("#btnPdf").innerHTML = icon("download") + "<span>PDF</span>";
     $("#btnNewScan").innerHTML = icon("scan") + "<span>Scan again</span>";
     $("#btnBillOrders").innerHTML = icon("history") + "<span>My orders</span>";
     $("#btnRefreshPass").innerHTML = icon("refresh") + "<span>Refresh pass</span>";
-    $("#btnAuth").innerHTML = icon("user") + "<span>Sign in</span>";
     $("#btnSimPay").innerHTML = icon("bolt") + "<span>Pay now</span>";
     $("#btnCancelPay").innerHTML = icon("x") + "<span>Cancel payment</span>";
-
+    $("#btnOtpSend").innerHTML = icon("send") + "<span>Send OTP</span>";
+    $("#btnOtpVerify").innerHTML = icon("checkCircle") + "<span>Verify and continue</span>";
     $("#icShield").innerHTML = icon("shield");
     $("#icLock").innerHTML = icon("lock");
     $("#icClock").innerHTML = icon("clock");
     $("[data-ic='card']").innerHTML = icon("card");
     $("[data-ic='cash']").innerHTML = icon("cash");
+
+    const av = $("#btnProfile");
+    const user = session.user;
+    av.innerHTML = user
+      ? '<span class="av-text">' + esc(initials(user.full_name || user.email || user.phone)) + "</span>"
+      : icon("user");
   }
 
   /* ================================================================= auth */
+  async function loadAuthMethods() {
+    try {
+      const m = await get("/api/auth/methods");
+      $("#btnGoogle").classList.toggle("unavailable", !m.google);
+      $("#btnApple").classList.toggle("unavailable", !m.apple);
+      $("#btnGoogle").title = m.google ? "Sign in with Google" : "Google sign-in is not configured on this server";
+      $("#btnApple").title = m.apple ? "Sign in with Apple" : "Apple sign-in is not configured on this server";
+    } catch (e) { /* defaults are fine */ }
+  }
+
+  function resetAuthErrors() {
+    $("#authErr").classList.add("hidden");
+  }
+
+  function authError(message) {
+    const box = $("#authErr");
+    box.textContent = message;
+    box.classList.remove("hidden");
+  }
+
   function wireAuth() {
-    $$("#authTabs .tab").forEach((t) => t.addEventListener("click", () => setTab(t.dataset.tab)));
-
-    $("#loginForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const btn = $("#loginGo");
-      const errBox = $("#loginErr");
-      errBox.classList.add("hidden");
-      busy(btn, true);
-      try {
-        const tokens = await post("/api/auth/login", {
-          identifier: $("#loginId").value.trim(),
-          password: $("#loginPw").value,
-        });
-        session.save(tokens);
-        toast("Welcome, " + (tokens.user.full_name || "shopper").split(" ")[0], "ok");
-        onSignedIn(tokens.user);
-      } catch (err) { fail(errBox, err); } finally { busy(btn, false); }
+    $("#phInput").addEventListener("input", (e) => {
+      const digits = e.target.value.replace(/\D/g, "").slice(0, 10);
+      e.target.value = digits.length > 5 ? digits.slice(0, 5) + " " + digits.slice(5) : digits;
     });
 
-    $("#signupForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const btn = $("#signupGo");
-      const errBox = $("#signupErr");
-      errBox.classList.add("hidden");
-      busy(btn, true);
-      try {
-        const tokens = await post("/api/auth/signup", {
-          full_name: $("#suName").value.trim(),
-          phone: $("#suPhone").value.trim(),
-          email: $("#suMail").value.trim() || null,
-          password: $("#suPw").value,
-        });
-        session.save(tokens);
-        toast("Account created. Pick your store.", "ok");
-        onSignedIn(tokens.user);
-      } catch (err) { fail(errBox, err); } finally { busy(btn, false); }
+    $("#btnOtpSend").addEventListener("click", sendOtp);
+    $("#btnOtpVerify").addEventListener("click", verifyOtp);
+    $("#otpInput").addEventListener("keydown", (e) => { if (e.key === "Enter") verifyOtp(); });
+    $("#btnOtpBack").addEventListener("click", () => {
+      $("#otpStep").classList.add("hidden");
+      $("#phoneStep").classList.remove("hidden");
+    });
+
+    $("#btnPwLogin").addEventListener("click", passwordLogin);
+    $("#pwPw").addEventListener("keydown", (e) => { if (e.key === "Enter") passwordLogin(); });
+    $("#btnSignup").addEventListener("click", signUp);
+
+    $("#btnGoogle").addEventListener("click", googleSignIn);
+    $("#btnApple").addEventListener("click", appleSignIn);
+  }
+
+  async function sendOtp() {
+    const phone = $("#phInput").value.replace(/\D/g, "");
+    resetAuthErrors();
+    if (phone.length !== 10) return authError("Enter a valid 10 digit mobile number.");
+    busy($("#btnOtpSend"), true);
+    try {
+      const res = await post("/api/auth/otp/request", { phone: phone });
+      state.otpPhone = phone;
+      $("#otpPhone").textContent = res.phone_masked;
+      $("#otpInput").value = "";
+      $("#phoneField").classList.add("hidden");
+      $("#otpStep").classList.remove("hidden");
+      $("#otpDev").classList.toggle("hidden", !res.dev_code);
+      if (res.dev_code) $("#otpDev").textContent = "Development server: your code is " + res.dev_code;
+      $("#otpInput").focus();
+    } catch (err) {
+      authError(err.message);
+    } finally {
+      busy($("#btnOtpSend"), false);
+    }
+  }
+
+  async function verifyOtp() {
+    const code = $("#otpInput").value.replace(/\D/g, "");
+    resetAuthErrors();
+    if (code.length < 4) return authError("Enter the code we sent you.");
+    busy($("#btnOtpVerify"), true);
+    try {
+      const tokens = await post("/api/auth/otp/verify", { phone: state.otpPhone, code: code });
+      session.save(tokens);
+      toast("Signed in", "ok");
+      onSignedIn(tokens.user);
+    } catch (err) {
+      authError(err.message);
+    } finally {
+      busy($("#btnOtpVerify"), false);
+    }
+  }
+
+  async function passwordLogin() {
+    resetAuthErrors();
+    const identifier = $("#pwId").value.trim();
+    const password = $("#pwPw").value;
+    if (!identifier || !password) return authError("Enter your mobile or email and password.");
+    busy($("#btnPwLogin"), true);
+    try {
+      const tokens = await post("/api/auth/login", { identifier: identifier, password: password });
+      session.save(tokens);
+      icons();
+      toast("Welcome back", "ok");
+      onSignedIn(tokens.user);
+    } catch (err) {
+      authError(err.message);
+    } finally {
+      busy($("#btnPwLogin"), false);
+    }
+  }
+
+  async function signUp() {
+    resetAuthErrors();
+    const payload = {
+      full_name: $("#suName").value.trim(),
+      phone: $("#suPhone").value.replace(/\D/g, ""),
+      email: $("#suMail").value.trim() || null,
+      password: $("#suPw").value,
+    };
+    if (!payload.full_name || payload.phone.length !== 10 || payload.password.length < 8) {
+      return authError("Name, a 10 digit mobile and an 8 character password are needed.");
+    }
+    busy($("#btnSignup"), true);
+    try {
+      const tokens = await post("/api/auth/signup", payload);
+      session.save(tokens);
+      icons();
+      toast("Account created", "ok");
+      onSignedIn(tokens.user);
+    } catch (err) {
+      authError(err.message);
+    } finally {
+      busy($("#btnSignup"), false);
+    }
+  }
+
+  function loadGoogleScript() {
+    return new Promise((resolve, reject) => {
+      if (window.google) return resolve(true);
+      const s = document.createElement("script");
+      s.src = "https://accounts.google.com/gsi/client";
+      s.async = true;
+      s.onload = () => resolve(true);
+      s.onerror = () => reject(new Error("Could not reach Google sign-in."));
+      document.head.appendChild(s);
     });
   }
 
-  function setTab(which) {
-    $$("#authTabs .tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === which));
-    $("#authTabs").dataset.active = which;
-    $("#loginForm").classList.toggle("hidden", which !== "login");
-    $("#signupForm").classList.toggle("hidden", which !== "signup");
+  async function googleSignIn() {
+    resetAuthErrors();
+    if (!GOOGLE_CLIENT_ID) {
+      return authError("Google sign-in is not configured on this server yet.");
+    }
+    try {
+      await loadGoogleScript();
+      window.google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: async (resp) => {
+          try {
+            const tokens = await post("/api/auth/oauth/google", { id_token: resp.credential });
+            session.save(tokens);
+            icons();
+            toast("Signed in with Google", "ok");
+            onSignedIn(tokens.user);
+          } catch (err) { authError(err.message); }
+        },
+      });
+      window.google.accounts.id.renderButton($("#googleIdentity"), { theme: "outline", size: "large" });
+      window.google.accounts.id.prompt();
+    } catch (err) {
+      authError(err.message);
+    }
   }
 
-  function onSignedIn(user, silent) {
+  async function appleSignIn() {
+    resetAuthErrors();
+    try {
+      const res = await get("/api/auth/apple/authorize");
+      window.location.href = res.url;
+    } catch (err) {
+      authError(err.message);
+    }
+  }
+
+  function onSignedIn(user) {
     if (!user || user.role !== "customer") {
       session.clear();
-      toast("This app is for customer accounts.", "err");
+      authError("This app is for customer accounts.");
       show("auth");
       return;
     }
     $("#topbar").hidden = false;
+    icons();
     const saved = session.branch;
     if (saved && saved.id) {
       show("scan");
       refreshCart().catch(() => {});
     } else {
-      show("brands");
+      show("cities");
     }
-    if (!silent) void 0;
   }
 
   function wireNav() {
-    $("#btnLogout").addEventListener("click", async () => {
-      try { await post("/api/auth/logout", { refresh_token: session.refresh }); } catch (e) {}
-      session.clear();
-      session.branch = null;
-      state.cart = null;
-      stopCamera();
-      toast("Signed out", "info");
-      show("auth");
-    });
-    $("#btnBrandHome").addEventListener("click", () => { stopCamera(); show("brands"); });
+    $("#btnHome").addEventListener("click", () => show("cities"));
+    $("#btnProfile").addEventListener("click", () => show("profile"));
     $("#btnOrders").addEventListener("click", () => show("orders"));
-    $("#btnAuth").addEventListener("click", () => show("auth"));
-    $("#brBack").addEventListener("click", () => show("brands"));
+    $("#orBack").addEventListener("click", () => show(session.branch ? "scan" : "cities"));
     $("#coBack").addEventListener("click", () => show("scan"));
-    $("#coChangeBranch").addEventListener("click", () => show("branches"));
+    $("#coChangeBranch").addEventListener("click", () => show("cities"));
     $("#btnCancelPay").addEventListener("click", () => show("checkout"));
-    $("#orBack").addEventListener("click", () => show(session.branch ? "scan" : "brands"));
+    $("#btnBillOrders").addEventListener("click", () => show("orders"));
     $("#scanClose").addEventListener("click", () => {
       stopCamera();
-      show(session.branch ? "brands" : "branches");
+      show(session.branch ? "cities" : "cities");
     });
-    $("#btnBillOrders").addEventListener("click", () => show("orders"));
     $("#btnNewScan").addEventListener("click", async () => {
       try {
         state.cart = await post("/api/cart/select-branch", { branch_id: session.branch.id });
@@ -253,90 +378,217 @@
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
   }
 
-  /* =============================================================== stores */
-  async function loadStores() {
-    const host = S.clear($("#brandGrid"));
-    host.appendChild(el("div", { class: "skeleton", style: "height:132px" }));
-    host.appendChild(el("div", { class: "skeleton", style: "height:132px" }));
+  /* ============================================================== cities */
+  function wireCities() {
+    const input = $("#citySearch");
+    let timer = null;
+    input.addEventListener("input", () => {
+      $("#citySearchClear").classList.toggle("hidden", !input.value);
+      clearTimeout(timer);
+      timer = setTimeout(() => runSearch(input.value.trim()), 220);
+    });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") runSearch(input.value.trim()); });
+    $("#citySearchClear").addEventListener("click", () => {
+      input.value = "";
+      $("#citySearchClear").classList.add("hidden");
+      runSearch("");
+    });
+  }
+
+  async function runSearch(q) {
+    const results = $("#searchResults");
+    if (!q) {
+      results.classList.add("hidden");
+      S.clear(results);
+      renderCities();
+      return;
+    }
     try {
-      state.stores = await get("/api/stores");
-      S.clear(host);
-      if (!state.stores.length) {
-        host.appendChild(el("p", { class: "text-dim", text: "No stores are live right now." }));
-        return;
+      const res = await get("/api/stores/search?q=" + encodeURIComponent(q));
+      S.clear(results);
+      results.classList.remove("hidden");
+      if (!res.cities.length && !res.stores.length) {
+        results.appendChild(el("div", { class: "card card-pad center-text text-dim", text: "No city or store matches that." }));
       }
-      state.stores.forEach((store, i) => {
-        const card = el("button", {
-          class: "brand-card tiltable enter",
-          type: "button",
-          style: { "--bc": store.accent || "#FF5A1F", animationDelay: i * 55 + "ms" },
+      if (res.cities.length) {
+        results.appendChild(el("p", { class: "label", text: "Cities" }));
+        const row = el("div", { class: "chip-row" });
+        res.cities.forEach((city) => {
+          const chip = el("button", { class: "city-chip", type: "button", text: city });
+          chip.addEventListener("click", () => pickCityByName(city));
+          row.appendChild(chip);
         });
-        card.innerHTML =
-          '<div class="bc-logo">' + S.logo({
-            id: "b" + i, accent: store.accent || "#FF5A1F",
-            accent2: store.ink || "#14181F", plate: "#14181F",
-          }) + "</div>" +
-          '<div><div class="bc-name">' + esc(store.name) + "</div>" +
-          '<div class="bc-tag">' + esc(store.tagline || "") + "</div></div>" +
-          '<div class="bc-meta"><span class="pip"></span>' + store.branches.length +
-          " location" + (store.branches.length > 1 ? "s" : "") + "</div>" +
-          '<span class="bc-go">' + icon("arrowRight") + "</span>";
-        card.addEventListener("click", () => pickStore(store));
-        host.appendChild(card);
-        S.tilt(card, 8);
-      });
+        results.appendChild(row);
+      }
+      if (res.stores.length) {
+        results.appendChild(el("p", { class: "label mt-16", text: "Stores" }));
+        const stack = el("div", { class: "stack gap-10" });
+        res.stores.forEach((store) => stack.appendChild(storeRow(store, cityFor(store))));
+        results.appendChild(stack);
+      }
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  }
+
+  function cityFor(store) {
+    const names = (store.branches || []).map((b) => b.city);
+    for (let i = 0; i < names.length; i++) {
+      if ((store.branches[i].city || "").toLowerCase() === ($("#citySearch").value || "").toLowerCase()) return store.branches[i].city;
+    }
+    return names[0] || "";
+  }
+
+  async function loadCities() {
+    const host = S.clear($("#cityGrid"));
+    host.appendChild(el("div", { class: "skeleton", style: "height:74px" }));
+    host.appendChild(el("div", { class: "skeleton", style: "height:74px" }));
+    try {
+      state.cities = await get("/api/cities");
+      renderCities();
     } catch (err) {
       S.clear(host);
       host.appendChild(el("p", { class: "text-dim", text: err.message }));
     }
   }
 
-  function pickStore(store) {
-    state.store = store;
-    S.brandVars(store);
-    renderBranchView();
-    show("branches");
+  function renderCities() {
+    const host = S.clear($("#cityGrid"));
+    if (!state.cities.length) return;
+    const groups = {};
+    state.cities.forEach((c) => {
+      const bucket = c.state || "Other";
+      groups[bucket] = groups[bucket] || [];
+      groups[bucket].push(c);
+    });
+    Object.keys(groups).sort().forEach((bucket) => {
+      host.appendChild(el("p", { class: "label", text: bucket }));
+      const grid = el("div", { class: "city-grid-inner" });
+      groups[bucket].forEach((city) => {
+        const card = el("button", { class: "city-card lift", type: "button" });
+        card.innerHTML =
+          '<span class="city-ic">' + icon("pin") + "</span>" +
+          '<span class="stack grow" style="min-width:0"><b>' + esc(city.name) + "</b>" +
+          '<small class="text-dim">' + city.store_count + " store" + (city.store_count > 1 ? "s" : "") +
+          " &middot; " + city.branch_count + " location" + (city.branch_count > 1 ? "s" : "") + "</small></span>" +
+          '<span class="chev">' + icon("arrowRight") + "</span>";
+        card.addEventListener("click", () => pickCity(city));
+        grid.appendChild(card);
+        S.tilt(card, 5);
+      });
+      host.appendChild(grid);
+    });
   }
 
-  /* ============================================================= branches */
+  function pickCity(city) {
+    state.city = city;
+    state.stores = city.stores || [];
+    $("#stTitle").textContent = "Stores in " + city.name;
+    $("#stBadge").textContent = state.stores.length + " stores";
+    $("#stHint").textContent = city.branch_count + " locations open. Pick the store you are shopping at.";
+    $("#barBrand").textContent = city.name;
+    $("#barBranch").textContent = "";
+    renderStores();
+    show("stores");
+  }
+
+  async function pickCityByName(name) {
+    const list = state.cities.length ? state.cities : await get("/api/cities");
+    const city = list.find((c) => c.name.toLowerCase() === name.toLowerCase()) || list[0];
+    if (city) pickCity(city);
+  }
+
+  /* ============================================================== stores */
+  function wireStores() {
+    $("#stBack").addEventListener("click", () => show("cities"));
+    $("#storeSearch").addEventListener("input", (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      $$("#storeList .store-row").forEach((row) => {
+        row.classList.toggle("hidden", q && !row.dataset.name.includes(q));
+      });
+    });
+  }
+
+  function renderStores() {
+    const host = S.clear($("#storeList"));
+    if (!state.stores.length) {
+      host.appendChild(el("div", { class: "card card-pad center-text text-dim", text: "No Scan2Go store in this city yet." }));
+      return;
+    }
+    state.stores.forEach((store, i) => {
+      const row = storeRow(store, state.city ? state.city.name : "", i);
+      host.appendChild(row);
+    });
+  }
+
+  function storeRow(store, city, i) {
+    const row = el("button", {
+      class: "store-row lift enter",
+      type: "button",
+      dataset: { name: (store.name + " " + (store.code || "")).toLowerCase() },
+      style: { "--bc": store.accent, animationDelay: (i || 0) * 55 + "ms" },
+    });
+    const local = (store.branches || []).filter((b) => b.is_active && (!city || b.city === city));
+    const shown = local.length ? local : (store.branches || []).filter((b) => b.is_active);
+    row.innerHTML =
+      S.emblem(store, "store-logo") +
+      '<span class="stack grow" style="min-width:0">' +
+      '<b class="title-md">' + esc(store.name) + "</b>" +
+      '<small class="text-dim">' + esc(store.tagline || "") + "</small>" +
+      '<span class="store-meta">' + shown.slice(0, 3).map((b) => esc(b.name.replace(store.name + " ", ""))).join(", ") +
+      (shown.length > 3 ? " +" + (shown.length - 3) : "") + "</span></span>" +
+      '<span class="stack gap-6" style="align-items:flex-end;flex:none">' +
+      '<span class="badge badge-brand">' + shown.length + " here</span>" +
+      '<span class="chev">' + icon("arrowRight") + "</span></span>";
+    row.addEventListener("click", () => {
+      state.store = store;
+      S.brandVars(store);
+      renderBranchView();
+      show("branches");
+    });
+    S.tilt(row, 4);
+    return row;
+  }
+
+  /* ============================================================ branches */
+  function wireBranches() {
+    $("#brBack").addEventListener("click", () => show("cities"));
+    $("#btnStartScan").addEventListener("click", () => {
+      const first = $$("#branchList .branch-row")[0];
+      if (first) first.click();
+    });
+  }
+
   function renderBranchView() {
     const store = state.store;
     if (!store) return;
     S.brandVars(store);
-    $("#brTitle").textContent = store.name + " locations";
-    $("#brBadge").textContent = store.branches.length + " stores";
-    $("#brHint").textContent = store.tagline ? store.tagline + ". Pick the store nearest to you." : "Pick the store nearest to you.";
+    const hero = $("#brHero");
+    hero.innerHTML =
+      S.emblem(store, "store-hero-logo") +
+      '<span class="stack grow" style="min-width:0"><b class="title-md">' + esc(store.name) + "</b>" +
+      '<small class="text-dim">' + esc(store.tagline || "") + "</small></span>";
+    hero.style.setProperty("--bc", store.accent);
 
+    const city = state.city ? state.city.name : "";
+    const list = (store.branches || []).filter((b) => b.is_active && (!city || b.city === city));
     const host = S.clear($("#branchList"));
-    store.branches.forEach((b, i) => {
-      const row = el("button", {
-        class: "branch-row enter lift",
-        type: "button",
-        style: { animationDelay: i * 60 + "ms" },
-      });
+    (list.length ? list : (store.branches || []).filter((b) => b.is_active)).forEach((b, i) => {
+      const row = el("button", { class: "branch-row lift enter", type: "button", style: { animationDelay: i * 55 + "ms" } });
       row.innerHTML =
         '<span class="br-pin">' + icon("pin") + "</span>" +
         '<span class="branch-info"><span class="branch-name">' + esc(b.name) + "</span>" +
         '<span class="branch-addr">' + esc(b.address) + "<br>" + esc(b.city) + " - " + esc(b.pincode) +
-        " &middot; <span class='mono'>" + esc(b.code) + "</span></span></span>" +
-        '<span class="branch-side"><span class="badge">' + (b.counter_count || 1) + " till" + ((b.counter_count || 1) > 1 ? "s" : "") + "</span>" +
-        '<span class="branch-arrow">' + icon("arrowRight") + "</span></span>";
+        ' &middot; <span class="mono">' + esc(b.code) + "</span></span></span>" +
+        '<span class="branch-side"><span class="badge">' + (b.counter_count || 1) + " till" +
+        ((b.counter_count || 1) > 1 ? "s" : "") + '</span><span class="branch-arrow">' + icon("arrowRight") + "</span></span>";
       row.addEventListener("click", () => chooseBranch(b));
       host.appendChild(row);
     });
-
-    const start = el("button", { class: "btn btn-primary btn-block btn-lg mt-8 enter", type: "button" });
-    start.innerHTML = icon("scan") + "<span>Start scanning here</span>";
-    start.addEventListener("click", () => {
-      const first = store.branches[0];
-      if (first) chooseBranch(first);
-    });
-    host.appendChild(start);
   }
 
   async function chooseBranch(branch) {
     try {
-      busy(branchRow(branch.id), true);
       const cart = await post("/api/cart/select-branch", { branch_id: branch.id });
       state.cart = cart;
       state.branch = branch;
@@ -347,18 +599,11 @@
       toast("Shopping at " + branch.name, "ok");
       show("scan");
     } catch (err) {
-      console.error("[scan2go] chooseBranch failed", err);
       toast(err.message, "err");
-    } finally {
-      busy(branchRow(branch.id), false);
     }
   }
 
-  function branchRow(branchId) {
-    return $$(".branch-row").find((r) => (r.textContent || "").indexOf(branchId) >= 0) || $("#branchList").lastChild;
-  }
-
-  /* =============================================================== scanner */
+  /* ============================================================== scanner */
   function wireScan() {
     $("#btnFlip").addEventListener("click", () => {
       state.facing = state.facing === "environment" ? "user" : "environment";
@@ -368,9 +613,24 @@
     $("#btnManual").addEventListener("click", openManualEntry);
   }
 
+  /* html5-qrcode drives its own video element. We hide its shaded overlay and
+     draw our own reticle at exactly the same coordinates, so what the scanner
+     sees and what the customer sees are the same rectangle. */
+  function qrboxSize() {
+    const frame = $("#scanFrame");
+    const w = frame ? frame.clientWidth : Math.min(420, window.innerWidth - 28);
+    const h = frame ? frame.clientHeight : w * 0.75;
+    const boxW = Math.max(180, Math.round(w * 0.82));
+    const boxH = Math.max(110, Math.round(boxW * 0.62));
+    return { w: Math.min(boxW, w - 24), h: Math.min(boxH, h - 40), top: (h - Math.min(boxH, h - 40)) / 2 };
+  }
+
   async function startCamera() {
     if (state.cameraOn) return;
     const mount = $("#camMount");
+    const box = qrboxSize();
+    // paint first so the reticle is always aligned, camera or not
+    paintReticle(box, mount);
     if (!("Html5Qrcode" in window)) {
       scanStatus("Scanner library did not load. Use Type code.", "err");
       return;
@@ -379,17 +639,38 @@
       state.scanner = new Html5Qrcode("camMount", { verbose: false });
       await state.scanner.start(
         { facingMode: state.facing },
-        { fps: 12, qrbox: { width: 250, height: 150 }, aspectRatio: 1.35 },
+        { fps: 12, aspectRatio: box.w / box.h, qrbox: { width: box.w, height: box.h } },
         onScanSuccess,
         () => {}
       );
       state.cameraOn = true;
+      alignScannerVideo(mount, box);
       scanStatus("Point at a product barcode");
     } catch (err) {
       state.cameraOn = false;
-      scanStatus("Camera unavailable. Tap Type code instead.", "err");
-      toast("No camera here. Use Type code to add items.", "info", 4200);
+      scanStatus("No camera here. Tap Type code instead.", "err");
+      toast("Camera unavailable. Use Type code to add items.", "info", 4200);
     }
+  }
+
+  function paintReticle(box, mount) {
+    const frame = $("#scanFrame");
+    if (!frame) return;
+    frame.style.setProperty("--qr-w", box.w + "px");
+    frame.style.setProperty("--qr-h", box.h + "px");
+    frame.style.setProperty("--qr-top", box.top + "px");
+    // html5-qrcode draws its own highlight; hide it so only our reticle shows
+    mount.style.setProperty("--hide-overlay", "1");
+    frame.classList.add("aligned");
+  }
+
+  function alignScannerVideo(mount, box) {
+    const frame = $("#scanFrame");
+    const h = frame ? frame.clientHeight : 400;
+    mount.style.setProperty("--qr-top", box.top + "px");
+    mount.style.setProperty("--qr-h", box.h + "px");
+    mount.style.setProperty("--qr-w", box.w + "px");
+    mount.style.setProperty("--frame-h", h + "px");
   }
 
   function stopCamera() {
@@ -400,6 +681,14 @@
     }
     state.cameraOn = false;
   }
+
+  window.addEventListener("resize", () => {
+    const mount = $("#camMount");
+    if (!mount) return;
+    const box = qrboxSize();
+    paintReticle(box, mount);
+    if (state.cameraOn) alignScannerVideo(mount, box);
+  });
 
   function scanStatus(text, kind) {
     const node = $("#scanStatus");
@@ -423,7 +712,7 @@
       '<div class="field"><label for="manualCode">Barcode number</label>',
       '<input class="input mono" id="manualCode" inputmode="numeric" placeholder="8901234567890" /></div>',
       '<button class="btn btn-primary btn-block" id="manualAdd" type="button">' + icon("plus") + "<span>Add to basket</span></button>",
-      '<p class="hint">No printer? The printable test sheet is at <a href="/barcodes.html" target="_blank" rel="noopener">/barcodes.html</a>.</p>',
+      '<p class="hint">Printable test barcodes are at <a href="/barcodes.html" target="_blank" rel="noopener">/barcodes.html</a>.</p>',
     ].join(""));
     const input = $("#manualCode");
     setTimeout(() => input.focus(), 120);
@@ -555,7 +844,7 @@
 
   function renderCheckout() {
     const cart = state.cart;
-    if (!cart) return show("branches");
+    if (!cart) return show("cities");
     $("#coBranch").textContent = cart.branch_name + " / " + cart.store_name;
     S.clear($("#coLines")).innerHTML = cart.lines.map((l) =>
       '<li class="mini-line"><span class="ml-name">' + esc(l.name) +
@@ -577,7 +866,7 @@
 
     $("#coGst").innerHTML = cart.gst_breakup.map((g) =>
       '<div class="gst-row"><b>CGST ' + (g.gst_percent / 2) + "%</b><span>on " + rupee(g.taxable_paise) +
-      "</span><span>" + rupee(g.cgst_paise) + "</span></div>" +
+      "</span><span>" + rupee(g.cgst_paste) + "</span></div>" +
       '<div class="gst-row"><b>SGST ' + (g.gst_percent / 2) + "%</b><span>on " + rupee(g.taxable_paise) +
       "</span><span>" + rupee(g.sgst_paise) + "</span></div>").join("");
 
@@ -597,7 +886,6 @@
       const res = await post("/api/checkout", { payment_mode: state.mode, idempotency_key: key });
       state.pendingOrder = res.order;
       if (state.mode === "cash") { show("bill"); return; }
-      busy(btn, false);
       show("pay");
       beginPayment(res.payment);
     } catch (err) {
@@ -861,6 +1149,118 @@
     }
   }
 
+  /* =============================================================== profile */
+  function wireProfile() {
+    $("#pfBack").addEventListener("click", () => show(session.branch ? "scan" : "cities"));
+    $("#pfOrders").addEventListener("click", () => show("orders"));
+    $("#pfChangeStore").addEventListener("click", () => show("cities"));
+    $("#pfHelp").addEventListener("click", () => {
+      openModal("How the exit pass works", [
+        '<div class="stack gap-12" style="font-size:14px;line-height:1.6">',
+        "<p><b>1.</b> Pay online and the pass is issued instantly. Pay cash and the cashier confirms it first.</p>",
+        "<p><b>2.</b> The QR is short lived and works <b>exactly once</b>.</p>",
+        "<p><b>3.</b> Show it at the exit gate. Staff scan it and the bill is matched to your basket.</p>",
+        "<p><b>4.</b> Stock is only reduced after the payment is verified on our servers.</p>",
+        "</div>",
+      ].join(""));
+    });
+    $("#pfLogout").addEventListener("click", signOut);
+
+    const rating = $("#fbRating");
+    for (let i = 1; i <= 5; i++) {
+      const btn = el("button", { class: "star", type: "button", "data-star": i, "aria-label": i + " star" + (i > 1 ? "s" : "") });
+      btn.addEventListener("click", () => {
+        state.rating = i;
+        $$("#fbRating .star").forEach((s) => s.classList.toggle("on", Number(s.dataset.star) <= i));
+      });
+      rating.appendChild(btn);
+    }
+    $("#btnFeedback").addEventListener("click", sendFeedback);
+  }
+
+  function signOut() {
+    post("/api/auth/logout", { refresh_token: session.refresh })
+      .catch(() => {})
+      .finally(() => {
+        session.clear();
+        session.branch = null;
+        state.cart = null;
+        state.city = null;
+        state.store = null;
+        stopCamera();
+        icons();
+        toast("Signed out", "info");
+        show("auth");
+      });
+  }
+
+  function renderProfile() {
+    const user = session.user || {};
+    const branch = session.branch;
+    $("#pfCard").innerHTML =
+      '<div class="row gap-14">' +
+      '<span class="pf-avatar">' + esc(initials(user.full_name || user.email || user.phone)) + "</span>" +
+      '<span class="stack grow" style="min-width:0">' +
+      '<b class="title-md truncate">' + esc(user.full_name || "Scan2Go customer") + "</b>" +
+      '<small class="text-dim">' + esc(user.email || (user.phone ? "+91 " + user.phone : "")) + "</small>" +
+      "</span></div>" +
+      '<div class="divider"></div>' +
+      '<div class="kv"><span>Sign in method</span><b>' +
+      (user.email ? "Email or mobile" : "Mobile OTP") + "</b></div>" +
+      (branch ? '<div class="kv"><span>Shopping at</span><b>' + esc(branch.store || "") + " / " + esc(branch.name) + "</b></div>" : "") +
+      '<div class="kv"><span>Member since</span><b>' + (user.created_at ? esc(date(user.created_at)) : "-") + "</b></div>";
+  }
+
+  async function sendFeedback() {
+    const err = $("#fbErr");
+    err.classList.add("hidden");
+    const message = $("#fbMessage").value.trim();
+    if (message.length < 4) {
+      err.textContent = "Please write a few words first.";
+      err.classList.remove("hidden");
+      return;
+    }
+    busy($("#btnFeedback"), true);
+    try {
+      await post("/api/feedback", {
+        category: $("#fbCategory").value,
+        rating: state.rating,
+        message: message,
+        context: session.branch ? session.branch.store + " / " + session.branch.name : null,
+      });
+      $("#fbMessage").value = "";
+      state.rating = 0;
+      $$("#fbRating .star").forEach((s) => s.classList.remove("on"));
+      toast("Thank you, your feedback was sent", "ok");
+      loadFeedbackHistory();
+    } catch (e) {
+      err.textContent = e.message;
+      err.classList.remove("hidden");
+    } finally {
+      busy($("#btnFeedback"), false);
+    }
+  }
+
+  async function loadFeedbackHistory() {
+    const host = S.clear($("#fbHistory"));
+    try {
+      const rows = await get("/api/feedback/mine");
+      $("#fbCount").textContent = rows.length + " sent";
+      if (!rows.length) return;
+      host.appendChild(el("p", { class: "label", text: "Your recent feedback" }));
+      rows.slice(0, 5).forEach((r) => {
+        host.appendChild(el("div", {
+          class: "fb-row",
+          html: '<div class="row between"><b class="text-sm">' + esc(r.category) + "</b>" +
+            '<small class="text-dim">' + esc(date(r.created_at, true)) + "</small></div>" +
+            '<p class="text-sm" style="margin-top:4px">' + esc(r.message) + "</p>" +
+            '<span class="badge ' + (r.status === "new" ? "badge-warn" : "badge-ok") + '">' +
+            esc(r.status === "new" ? "received" : r.status) + "</span>",
+        }));
+      });
+    } catch (e) { /* silent */ }
+  }
+
   /* ================================================================ modal */
   function openModal(title, html) {
     $("#modalTitle").textContent = title;
@@ -889,10 +1289,6 @@
       node.removeAttribute("disabled");
       node.style.pointerEvents = "";
     }
-  }
-  function fail(box, err) {
-    box.textContent = err && err.message ? err.message : "Something went wrong.";
-    box.classList.remove("hidden");
   }
 
   document.addEventListener("DOMContentLoaded", boot);

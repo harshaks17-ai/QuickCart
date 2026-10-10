@@ -42,7 +42,19 @@ class Settings(BaseSettings):
     razorpay_webhook_secret: str = ""
     payment_gateway: str = "simulated"
 
+    google_client_id: str = ""
+    apple_client_id: str = ""
+    apple_client_secret: str = ""
+
     storage_dir: Path = BASE_DIR / "storage"
+
+    @property
+    def google_enabled(self) -> bool:
+        return bool(self.google_client_id)
+
+    @property
+    def apple_enabled(self) -> bool:
+        return bool(self.apple_client_id)
 
     @field_validator("database_url")
     @classmethod

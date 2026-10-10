@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
 <title>Scan2Go &middot; Scan, pay, walk out</title>
-<meta name="description" content="Queue-free self checkout. Pick your supermarket, scan your basket, pay and walk out." />
+<meta name="description" content="Queue-free self checkout. Choose your city and store, scan your basket, pay and walk out." />
 <meta name="theme-color" content="#FBF9F6" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -26,10 +26,8 @@
 <section id="splash" class="splash">
   <div class="splash-inner">
     <div class="splash-mark" id="splashMark"></div>
-    <h1 class="splash-word">
-      <span class="sw-a">Scan</span><span class="sw-b">2Go</span>
-    </h1>
-    <p class="splash-line">Self checkout for Indian supermarkets</p>
+    <h1 class="splash-word"><span class="sw-a">Scan</span><span class="sw-b">2Go</span></h1>
+    <p class="splash-line">Self checkout for India's supermarkets</p>
     <div class="splash-bar"><i></i></div>
     <p class="splash-step" id="splashStep">Waking the scanners</p>
   </div>
@@ -40,66 +38,90 @@
   <!-- ========================================================= topbar -->
   <header class="topbar" id="topbar" hidden>
     <div class="wrap row gap-10 grow">
-      <button class="icon-btn" id="btnBrandHome" title="Change supermarket" aria-label="Change supermarket"></button>
+      <button class="icon-btn" id="btnHome" title="Change location" aria-label="Change location"></button>
       <div class="brand grow" style="min-width:0">
         <span class="brand-name truncate" id="barBrand">-</span>
         <span class="brand-sub truncate" id="barBranch">-</span>
       </div>
       <button class="icon-btn" id="btnOrders" title="My orders" aria-label="My orders"></button>
-      <button class="icon-btn" id="btnLogout" title="Sign out" aria-label="Sign out"></button>
+      <button class="avatar-btn" id="btnProfile" title="Profile" aria-label="Profile"></button>
     </div>
   </header>
 
   <!-- =========================================================== auth -->
   <main class="view" id="view-auth">
-    <div class="wrap-tight stack gap-20 auth-shell">
+    <div class="wrap-tight stack gap-18 auth-shell">
       <div class="auth-hero enter">
         <div class="auth-mark" id="authMark"></div>
         <h2 class="title-lg center-text">Sign in to start scanning</h2>
-        <p class="text-dim text-sm center-text">Your basket, bill and exit pass stay on your phone.</p>
+        <p class="text-dim text-sm center-text">No queue at the till. Scan, pay and walk out.</p>
       </div>
 
       <div class="card card-pad enter-2">
-        <div class="tabs" id="authTabs">
-          <button class="tab active" data-tab="login" type="button">Sign in</button>
-          <button class="tab" data-tab="signup" type="button">Create account</button>
-          <div class="tab-ink" id="tabInk"></div>
+        <div class="stack gap-10">
+          <button class="sso-btn sso-google" id="btnGoogle" type="button">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M23 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.16a5.26 5.26 0 0 1-2.28 3.45v2.86h3.69C21.74 18.7 23 15.76 23 12.27z"/><path fill="#34A853" d="M12 23c3.1 0 5.7-1.03 7.57-2.79l-3.69-2.86c-1.02.69-2.33 1.1-3.88 1.1-2.98 0-5.5-2.01-6.4-4.71H1.81v2.95A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.6 13.74a6.6 6.6 0 0 1 0-4.22V6.57H1.81a11 11 0 0 0 0 9.9l3.79-2.73z"/><path fill="#EA4335" d="M12 5.38c1.68 0 3.19.58 4.38 1.72l3.28-3.28C17.7 1.9 15.1 1 12 1a11 11 0 0 0-10.19 6.57l3.79 2.95C6.5 6.99 9.02 5.38 12 5.38z"/></svg>
+            <span>Continue with Google</span>
+          </button>
+
+          <button class="sso-btn sso-apple" id="btnApple" type="button">
+            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="currentColor"><path d="M16.36 12.72c-.03-2.6 2.12-3.85 2.22-3.91-1.21-1.77-3.1-2.01-3.77-2.04-1.6-.16-3.13.94-3.94.94-.81 0-2.07-.92-3.4-.89-1.75.02-3.37 1.02-4.27 2.58-1.82 3.16-.47 7.83 1.31 10.39.87 1.25 1.91 2.66 3.28 2.61 1.32-.05 1.82-.85 3.42-.85 1.59 0 2.05.85 3.44.82 1.42-.02 2.32-1.28 3.19-2.54 1-1.45 1.42-2.86 1.44-2.93-.03-.01-2.77-1.06-2.8-4.18zM13.9 4.9c.71-.87 1.2-2.07 1.07-3.27-1.03.04-2.28.69-3.02 1.55-.66.77-1.24 2-1.09 3.18 1.15.09 2.32-.58 3.04-1.46z"/></svg>
+            <span>Continue with Apple</span>
+          </button>
+
+          <div class="or-row"><i></i><span>or use your mobile</span><i></i></div>
+
+          <div id="phoneStep" class="stack gap-10">
+            <div class="field" id="phoneField">
+              <label for="phInput">Mobile number</label>
+              <div class="phone-row">
+                <span class="cc">+91</span>
+                <input class="input mono" id="phInput" inputmode="numeric" autocomplete="tel-national" placeholder="98765 43210" maxlength="11" />
+              </div>
+            </div>
+            <button class="btn btn-primary btn-block btn-lg" id="btnOtpSend" type="button">Send OTP</button>
+
+            <div id="otpStep" class="stack gap-10 hidden">
+              <div class="field">
+                <label for="otpInput">6 digit code sent to <span id="otpPhone">-</span></label>
+                <input class="input mono otp-input" id="otpInput" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" />
+              </div>
+              <p class="hint hidden" id="otpDev"></p>
+              <button class="btn btn-primary btn-block btn-lg" id="btnOtpVerify" type="button">Verify and continue</button>
+              <button class="btn btn-ghost btn-block btn-sm" id="btnOtpBack" type="button">Change number</button>
+            </div>
+
+            <div class="or-row"><i></i><span>or use a password</span><i></i></div>
+
+            <details class="pw-details">
+              <summary>Sign in with password</summary>
+              <div class="stack gap-10 mt-12">
+                <div class="field">
+                  <label for="pwId">Mobile or email</label>
+                  <input class="input" id="pwId" autocomplete="username" placeholder="you@example.com" />
+                </div>
+                <div class="field">
+                  <label for="pwPw">Password</label>
+                  <input class="input" id="pwPw" type="password" autocomplete="current-password" placeholder="Your password" />
+                </div>
+                <button class="btn btn-ink btn-block" id="btnPwLogin" type="button">Sign in</button>
+              </div>
+            </details>
+
+            <details class="pw-details">
+              <summary>Create an account with a password</summary>
+              <div class="stack gap-10 mt-12">
+                <div class="field"><label for="suName">Full name</label><input class="input" id="suName" autocomplete="name" placeholder="Your name" /></div>
+                <div class="field"><label for="suPhone">Mobile number</label><input class="input mono" id="suPhone" inputmode="numeric" placeholder="9876543210" /></div>
+                <div class="field"><label for="suMail">Email</label><input class="input" id="suMail" type="email" placeholder="you@example.com" /></div>
+                <div class="field"><label for="suPw">Password</label><input class="input" id="suPw" type="password" autocomplete="new-password" placeholder="8+ chars, letters and numbers" /></div>
+                <button class="btn btn-ink btn-block" id="btnSignup" type="button">Create account</button>
+              </div>
+            </details>
+          </div>
+
+          <p class="err-text hidden" id="authErr"></p>
         </div>
-
-        <form id="loginForm" autocomplete="on">
-          <div class="field">
-            <label for="loginId">Mobile or email</label>
-            <input class="input" id="loginId" name="username" autocomplete="username" placeholder="9876543210" />
-          </div>
-          <div class="field">
-            <label for="loginPw">Password</label>
-            <input class="input" id="loginPw" name="password" type="password" autocomplete="current-password" placeholder="Your password" />
-          </div>
-          <p class="err-text hidden" id="loginErr"></p>
-          <button class="btn btn-primary btn-block btn-lg" type="submit" id="loginGo"><span>Sign in</span></button>
-          <p class="hint center-text">Demo: <b>customer@scan2go.test</b> / <b>scan2go123</b></p>
-        </form>
-
-        <form id="signupForm" class="hidden" autocomplete="on">
-          <div class="field">
-            <label for="suName">Full name</label>
-            <input class="input" id="suName" name="name" autocomplete="name" placeholder="Your name" />
-          </div>
-          <div class="field">
-            <label for="suPhone">Mobile number</label>
-            <input class="input" id="suPhone" name="tel" inputmode="numeric" autocomplete="tel" placeholder="10 digit mobile" />
-          </div>
-          <div class="field">
-            <label for="suMail">Email (optional)</label>
-            <input class="input" id="suMail" name="email" type="email" autocomplete="email" placeholder="you@example.com" />
-          </div>
-          <div class="field">
-            <label for="suPw">Password</label>
-            <input class="input" id="suPw" name="password" type="password" autocomplete="new-password" placeholder="8+ chars, letters and numbers" />
-          </div>
-          <p class="err-text hidden" id="signupErr"></p>
-          <button class="btn btn-primary btn-block btn-lg" type="submit" id="signupGo"><span>Create account</span></button>
-        </form>
       </div>
 
       <div class="row gap-16 wrapline center enter-3">
@@ -110,18 +132,43 @@
     </div>
   </main>
 
-  <!-- ========================================================= brands -->
-  <main class="view" id="view-brands">
-    <div class="wrap stack gap-20 page-pad">
+  <!-- ========================================================= cities -->
+  <main class="view" id="view-cities">
+    <div class="wrap stack gap-18 page-pad">
       <div class="enter">
         <span class="label">Step 1 of 3</span>
-        <h2 class="title-lg mt-8">Which store are you shopping at?</h2>
-        <p class="text-dim text-sm mt-8">Prices, stock and offers are set by each store.</p>
+        <h2 class="title-lg mt-8">Which city are you in?</h2>
+        <p class="text-dim text-sm mt-8">We will show every Scan2Go store near you.</p>
       </div>
-      <div id="brandGrid" class="brand-grid"></div>
-      <div class="row gap-10">
-        <button class="btn btn-ghost" id="btnAuth" type="button"></button>
+
+      <div class="search-row enter-2">
+        <span class="s-ic" id="citySearchIcon"></span>
+        <input class="search-input" id="citySearch" placeholder="Search a city or store, try Bengaluru" autocomplete="off" />
+        <button class="icon-btn sm hidden" id="citySearchClear" type="button" aria-label="Clear"></button>
       </div>
+
+      <div id="searchResults" class="stack gap-12 hidden"></div>
+      <div id="cityGrid" class="city-grid"></div>
+    </div>
+  </main>
+
+  <!-- ========================================================= stores -->
+  <main class="view" id="view-stores">
+    <div class="wrap stack gap-18 page-pad">
+      <div class="row gap-12 enter">
+        <button class="icon-btn" id="stBack" type="button" aria-label="Back"></button>
+        <div class="stack grow" style="min-width:0">
+          <span class="label">Step 2 of 3</span>
+          <h2 class="title-md truncate" id="stTitle">Stores in your city</h2>
+        </div>
+        <span class="badge badge-brand" id="stBadge">-</span>
+      </div>
+      <p class="text-dim text-sm enter-2" id="stHint">Pick the store you are shopping at.</p>
+      <div class="search-row">
+        <span class="s-ic" id="storeSearchIcon"></span>
+        <input class="search-input" id="storeSearch" placeholder="Search stores here" autocomplete="off" />
+      </div>
+      <div id="storeList" class="stack gap-12"></div>
     </div>
   </main>
 
@@ -130,14 +177,11 @@
     <div class="wrap stack gap-18 page-pad">
       <div class="row gap-12 enter">
         <button class="icon-btn" id="brBack" type="button" aria-label="Back"></button>
-        <div class="stack grow" style="min-width:0">
-          <span class="label">Step 2 of 3</span>
-          <h2 class="title-md truncate" id="brTitle">Choose your location</h2>
-        </div>
-        <span class="badge badge-brand" id="brBadge">-</span>
+        <div class="store-hero card card-pad" id="brHero"></div>
       </div>
-      <p class="text-dim text-sm enter-2" id="brHint">Pick the store nearest to you.</p>
+      <p class="text-dim text-sm enter-2">Pick the location you are standing in.</p>
       <div id="branchList" class="stack gap-12"></div>
+      <button class="btn btn-primary btn-block btn-lg enter-3" id="btnStartScan" type="button"></button>
     </div>
   </main>
 
@@ -146,17 +190,16 @@
     <div class="half scanner-half">
       <div class="scan-frame" id="scanFrame">
         <div class="scan-window" id="scanWindow">
-          <video id="cam" playsinline muted></video>
           <div id="camMount" class="cam-mount"></div>
           <div class="scan-vignette" aria-hidden="true"></div>
           <div class="scan-beam" aria-hidden="true"></div>
           <div class="floor-grid" aria-hidden="true"></div>
           <div class="reticle" aria-hidden="true">
             <span class="c tl"></span><span class="c tr"></span><span class="c bl"></span><span class="c br"></span>
+            <span class="bar"></span>
           </div>
           <div class="scan-status" id="scanStatus">
-            <span class="dot"></span>
-            <span id="scanHintText">Point at a product barcode</span>
+            <span class="dot"></span><span id="scanHintText">Point at a product barcode</span>
           </div>
           <button class="scan-x" id="scanClose" type="button" aria-label="Close scanner"></button>
         </div>
@@ -205,16 +248,14 @@
       <div class="row gap-12 enter">
         <button class="icon-btn" id="coBack" type="button" aria-label="Back"></button>
         <div class="stack grow" style="min-width:0">
-          <span class="label">Step 3 of 3</span>
-          <h2 class="title-md">Review and pay</h2>
+          <span class="label">Step 3 of 3</span><h2 class="title-md">Review and pay</h2>
         </div>
       </div>
 
       <div class="card card-pad enter-2">
         <div class="row between">
           <div class="stack grow" style="min-width:0">
-            <span class="label">Paying at</span>
-            <b class="truncate" id="coBranch">-</b>
+            <span class="label">Paying at</span><b class="truncate" id="coBranch">-</b>
           </div>
           <button class="btn btn-ghost btn-sm" id="coChangeBranch" type="button">Change</button>
         </div>
@@ -248,9 +289,7 @@
       </div>
 
       <button class="btn btn-primary btn-lg btn-block enter-4" id="btnPay" type="button"></button>
-      <p class="hint center-text">
-        Stock is confirmed only after the payment is verified on our servers.
-      </p>
+      <p class="hint center-text">Stock is confirmed only after the payment is verified on our servers.</p>
     </div>
   </main>
 
@@ -261,18 +300,13 @@
       <h2 class="title-lg center-text" id="payTitle">Opening secure payment</h2>
       <p class="text-dim center-text" id="paySub">Connecting to the gateway</p>
       <div class="card card-pad" id="paySheet" hidden>
-        <div class="row between">
-          <span class="label">Amount</span>
-          <b class="mono tnum" id="payAmount">₹0.00</b>
-        </div>
-        <div class="row between mt-8">
-          <span class="text-dim text-sm">Order</span><span class="mono text-sm" id="payOrder">-</span>
-        </div>
+        <div class="row between"><span class="label">Amount</span><b class="mono tnum" id="payAmount">₹0.00</b></div>
+        <div class="row between mt-8"><span class="text-dim text-sm">Order</span><span class="mono text-sm" id="payOrder">-</span></div>
         <div class="divider"></div>
         <button class="btn btn-primary btn-block btn-lg" id="btnSimPay" type="button" hidden></button>
         <p class="hint center-text" id="payHint"></p>
       </div>
-      <button class="btn btn-ghost" id="btnCancelPay" type="button">Cancel</button>
+      <button class="btn btn-ghost" id="btnCancelPay" type="button">Cancel payment</button>
     </div>
   </main>
 
@@ -290,27 +324,18 @@
 
       <div class="card card-pad enter-3" id="exitPassCard">
         <div class="row between mb-16">
-          <div class="stack grow" style="min-width:0">
-            <span class="label">Exit pass</span>
-            <b class="mono truncate" id="passOrder">-</b>
-          </div>
+          <div class="stack grow" style="min-width:0"><span class="label">Exit pass</span><b class="mono truncate" id="passOrder">-</b></div>
           <span class="badge badge-warn" id="passTimer">-</span>
         </div>
-        <div class="qr-frame">
-          <img id="qrImg" alt="Exit pass QR code" />
-          <div class="qr-corners" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-        </div>
+        <div class="qr-frame"><img id="qrImg" alt="Exit pass QR code" /><div class="qr-corners" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>
         <p class="hint center-text mt-12" id="passHint">Show this at the exit gate. One scan only.</p>
-        <button class="btn btn-ghost btn-block mt-12" id="btnRefreshPass" type="button"></button>
+        <button class="btn btn-ghost btn-block mt-12" id="btnRefreshPass" type="button">Refresh pass</button>
       </div>
 
       <div class="card card-pad enter-4">
         <div class="row between">
-          <div class="stack grow" style="min-width:0">
-            <span class="label">Bill number</span>
-            <b class="mono truncate" id="billNo">-</b>
-          </div>
-          <button class="btn btn-ghost btn-sm" id="btnPdf" type="button"></button>
+          <div class="stack grow" style="min-width:0"><span class="label">Bill number</span><b class="mono truncate" id="billNo">-</b></div>
+          <button class="btn btn-ghost btn-sm" id="btnPdf" type="button">PDF</button>
         </div>
         <div class="divider"></div>
         <ul class="mini-lines" id="billLines"></ul>
@@ -324,8 +349,8 @@
       </div>
 
       <div class="row gap-10">
-        <button class="btn btn-ghost grow" id="btnBillOrders" type="button"></button>
-        <button class="btn btn-primary grow" id="btnNewScan" type="button"></button>
+        <button class="btn btn-ghost grow" id="btnBillOrders" type="button">My orders</button>
+        <button class="btn btn-primary grow" id="btnNewScan" type="button">Scan again</button>
       </div>
     </div>
   </main>
@@ -335,12 +360,54 @@
     <div class="wrap stack gap-16 page-pad">
       <div class="row gap-12 enter">
         <button class="icon-btn" id="orBack" type="button" aria-label="Back"></button>
-        <div class="stack">
-          <span class="label">History</span>
-          <h2 class="title-md">My orders</h2>
-        </div>
+        <div class="stack"><span class="label">History</span><h2 class="title-md">My orders</h2></div>
       </div>
       <div id="ordersList" class="stack gap-12"></div>
+    </div>
+  </main>
+
+  <!-- ======================================================== profile -->
+  <main class="view" id="view-profile">
+    <div class="wrap-tight stack gap-16 page-pad">
+      <div class="row gap-12 enter">
+        <button class="icon-btn" id="pfBack" type="button" aria-label="Back"></button>
+        <div class="stack"><span class="label">Account</span><h2 class="title-md">My profile</h2></div>
+      </div>
+
+      <div class="card card-pad profile-card enter-2" id="pfCard"></div>
+
+      <div class="card card-pad enter-3">
+        <div class="row between mb-12">
+          <h3 class="title-md">Send feedback</h3>
+          <span class="badge" id="fbCount">0 sent</span>
+        </div>
+        <div class="rating-row" id="fbRating" role="group" aria-label="Rating out of five"></div>
+        <div class="field mt-12">
+          <label for="fbCategory">What is this about?</label>
+          <select class="input" id="fbCategory">
+            <option value="general">General</option>
+            <option value="scanner">Scanner</option>
+            <option value="payment">Payment</option>
+            <option value="store">Store or staff</option>
+            <option value="bug">Something is broken</option>
+            <option value="other">Something else</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="fbMessage">Your feedback</label>
+          <textarea class="input" id="fbMessage" rows="4" maxlength="1200" placeholder="Tell us what worked and what did not"></textarea>
+        </div>
+        <p class="err-text hidden" id="fbErr"></p>
+        <button class="btn btn-primary btn-block" id="btnFeedback" type="button">Send feedback</button>
+        <div id="fbHistory" class="stack gap-8 mt-16"></div>
+      </div>
+
+      <div class="card enter-4">
+        <button class="list-btn" id="pfOrders" type="button"><b class="li-ic" id="pfOrdersIc"></b><span class="grow">My orders and bills</span><b class="chev" id="pfChev1"></b></button>
+        <button class="list-btn" id="pfChangeStore" type="button"><b class="li-ic" id="pfStoreIc"></b><span class="grow">Change city or store</span><b class="chev" id="pfChev2"></b></button>
+        <button class="list-btn" id="pfHelp" type="button"><b class="li-ic" id="pfHelpIc"></b><span class="grow">How the exit pass works</span><b class="chev" id="pfChev3"></b></button>
+        <button class="list-btn danger" id="pfLogout" type="button"><b class="li-ic" id="pfOutIc"></b><span class="grow">Sign out</span><b class="chev" id="pfChev4"></b></button>
+      </div>
     </div>
   </main>
 </div>
@@ -356,6 +423,8 @@
     <div id="modalBody"></div>
   </div>
 </div>
+
+<div id="googleIdentity" style="display:none"></div>
 
 <script src="/js/core.js"></script>
 <script src="/vendor/html5-qrcode.min.js"></script>
