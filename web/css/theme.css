@@ -455,6 +455,15 @@ select.input {
 .tnum { font-variant-numeric: tabular-nums; }
 .center-text { text-align: center; }
 .hidden { display: none !important; }
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .title-xl { font-size: clamp(28px, 7vw, 44px); font-weight: 700; line-height: 1.05; }

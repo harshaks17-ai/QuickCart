@@ -118,13 +118,8 @@
     $("#btnBillOrders").innerHTML = icon("history") + "<span>My orders</span>";
     $("#btnNewScan").innerHTML = icon("scan") + "<span>Scan again</span>";
     $("#btnBackAuth").innerHTML = icon("arrowLeft") + "<span>Use another account</span>";
-    $("#btnSimPay").innerHTML = icon("bolt") + "<span>Pay " + "" + "</span>";
+    $("#btnSimPay").innerHTML = icon("bolt") + "<span>Pay now</span>";
     $("#btnCancelPay").innerHTML = icon("x") + "<span>Cancel payment</span>";
-
-    const hero = [
-      [".trust-row .trust:nth-child(1)", "shield", "Signed exit pass"],
-    ];
-    void hero;
 
     $("#icShield").innerHTML = icon("shield");
     $("#icLock").innerHTML = icon("lock");
@@ -383,10 +378,16 @@
   function wireCartSheet() {
     const sheet = $("#cartSheet");
     const grip = $("#sheetGrip");
+    const stage = $("#scannerStage");
     let startY = 0, startH = 0, dragging = false;
 
     const H_MIN = () => Math.max(300, window.innerHeight * 0.34);
     const H_MAX = () => Math.min(window.innerHeight * 0.92, window.innerHeight - 70);
+
+    const apply = (h) => {
+      sheet.style.height = h + "px";
+      stage.style.setProperty("--sheet-h", h + "px");
+    };
 
     grip.addEventListener("pointerdown", (e) => {
       dragging = true;
@@ -397,8 +398,7 @@
     });
     grip.addEventListener("pointermove", (e) => {
       if (!dragging) return;
-      const h = Math.max(H_MIN(), Math.min(H_MAX(), startH - (e.clientY - startY)));
-      sheet.style.height = h + "px";
+      apply(Math.max(H_MIN(), Math.min(H_MAX(), startH - (e.clientY - startY))));
     });
     const end = (e) => {
       if (!dragging) return;
@@ -406,8 +406,7 @@
       sheet.classList.remove("dragging");
       const h = sheet.getBoundingClientRect().height;
       const mid = (H_MIN() + H_MAX()) / 2;
-      const target = h < mid ? H_MIN() : H_MAX();
-      sheet.style.height = target + "px";
+      apply(h < mid ? H_MIN() : H_MAX());
       try { grip.releasePointerCapture(e.pointerId); } catch (err) {}
     };
     grip.addEventListener("pointerup", end);
@@ -415,13 +414,18 @@
     grip.addEventListener("click", (e) => {
       if (e.target.closest("button")) return;
       const h = sheet.getBoundingClientRect().height;
-      sheet.style.height = (h < H_MAX() - 40 ? H_MAX() : H_MIN()) + "px";
+      apply(h < H_MAX() - 40 ? H_MAX() : H_MIN());
     });
 
     window.addEventListener("resize", () => {
-      if (window.innerWidth >= 900) sheet.style.height = "";
-      else if (!sheet.style.height) sheet.style.height = "42vh";
+      if (window.innerWidth >= 900) {
+        sheet.style.height = "";
+        stage.style.removeProperty("--sheet-h");
+      } else if (!sheet.style.height) {
+        apply(Math.round(window.innerHeight * 0.42));
+      }
     });
+    if (window.innerWidth < 900) apply(Math.round(window.innerHeight * 0.42));
   }
 
   function renderCart(pulseBarcode) {
