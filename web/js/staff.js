@@ -442,5 +442,6 @@
     return function () { clearTimeout(t); t = setTimeout(fn, ms); };
   }
 
-  document.addEventListener("DOMContentLoaded", boot);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
 })();

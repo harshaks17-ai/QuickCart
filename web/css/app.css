@@ -225,6 +225,55 @@
 .store-hero-logo { width: 50px; height: 50px; flex: none; }
 .store-hero-logo svg, .store-hero-logo img { width: 100%; height: 100%; }
 
+/* ---------------------------------------------------------- gate pages */
+.gate-page { min-height: 100dvh; display: grid; place-items: center; padding: 22px 16px calc(28px + env(safe-area-inset-bottom, 0px)); }
+.gate-card {
+  width: min(430px, 100%);
+  padding: 20px;
+  border-radius: var(--r-xl);
+  background: #fff;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-3);
+  animation: enterUp .55s var(--ease-spring) both;
+}
+.gate-top { display: flex; align-items: center; gap: 12px; }
+.gate-top .brand-mark { width: 40px; height: 40px; flex: none; }
+
+.pw-meter { height: 5px; border-radius: 3px; background: var(--paper-2); overflow: hidden; }
+.pw-meter i { display: block; height: 100%; width: 0; background: var(--signal); transition: width .3s var(--ease-out), background .3s; border-radius: 3px; }
+.pw-meter i.w1 { background: var(--rose); }
+.pw-meter i.w2 { background: var(--gold); }
+.pw-meter i.w3 { background: var(--teal); }
+.pw-meter i.w4 { background: var(--leaf); }
+
+/* --------------------------------------------------------- brand tiles */
+.brand-tile {
+  position: relative;
+  width: 54px; height: 54px; flex: none;
+  display: grid; place-items: center;
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 8px 18px -8px var(--bc), inset 0 1px 0 rgba(255, 255, 255, .3);
+  transition: transform .4s var(--ease-spring), box-shadow .4s;
+}
+.brand-tile svg { width: 100%; height: 100%; }
+.brand-tile .tile-logo {
+  position: absolute; inset: 8px;
+  width: auto; height: auto; max-width: calc(100% - 16px); max-height: calc(100% - 16px);
+  object-fit: contain;
+  background: #fff;
+  border-radius: 9px;
+  padding: 3px;
+}
+.store-logo.brand-tile { width: 58px; height: 58px; }
+.store-hero-logo.brand-tile { width: 54px; height: 54px; }
+.store-row:hover .brand-tile { transform: translateY(-3px) rotate(-4deg) scale(1.04); }
+
+/* --------------------------------------------------------------- stars */
+.star svg { fill: currentColor; stroke: none; }
+.star.on { color: var(--gold); }
+.star:not(.on) { color: var(--line-strong); }
+.star.on:hover { transform: translateY(-2px) scale(1.08); }
 /* -------------------------------------------------------------- profile */
 .avatar-btn {
   width: 42px; height: 42px; flex: none;

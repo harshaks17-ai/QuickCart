@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import delete, func, or_, select, update
 
 from app.core.deps import CurrentUser, DbSession, admin_only
-from app.core.errors import Conflict, NotFound
+from app.core.errors import Conflict, NotFound, ValidationFailed
 from app.core.security import hash_password
 from app.models.catalog import Branch, BranchProduct, Product, StockMovement, Store
 from app.models.enums import CartStatus, OrderStatus, StockReason, UserRole
@@ -179,8 +179,15 @@ def update_store(store_id: str, payload: dict, db: DbSession):
         store.is_active = bool(payload["is_active"])
     if payload.get("name"):
         store.name = str(payload["name"])[:120]
+    if "tagline" in payload:
+        store.tagline = str(payload["tagline"] or "")[:120]
+    if "logo_url" in payload:
+        raw = str(payload["logo_url"] or "").strip()
+        if raw and not (raw.startswith("http://") or raw.startswith("https://") or raw.startswith("/")):
+            raise ValidationFailed("Logo must be an http(s) URL or a path that starts with /.")
+        store.logo_url = raw or None
     db.commit()
-    return {"ok": True, "is_active": store.is_active, "name": store.name}
+    return {"ok": True, "is_active": store.is_active, "logo_url": store.logo_url}
 
 
 @router.post("/branches", response_model=BranchOut, status_code=201)

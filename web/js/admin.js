@@ -234,10 +234,31 @@ state.stores.forEach((s, i) => {
 
   function fillStoreSelects() {
     const opts = state.stores.map((s) => '<option value="' + s.id + '">' + esc(s.name) + "</option>").join("");
-    const bStore = $("#bStore");
-    const npStore = $("#npStore");
-    if (bStore) { const keep = bStore.value; bStore.innerHTML = opts; bStore.value = keep; }
-    if (npStore) { const keep = npStore.value; npStore.innerHTML = opts; npStore.value = keep; }
+    ["#bStore", "#npStore", "#lgStore"].forEach((sel) => {
+      const node = $(sel);
+      if (!node) return;
+      const keep = node.value;
+      node.innerHTML = opts;
+      node.value = keep || "";
+      if (sel === "#lgStore" && node.value) {
+        const store = state.stores.find((x) => x.id === node.value);
+        $("#lgUrl").value = (store && store.logo_url) || "";
+      }
+    });
+    $("#lgStore").addEventListener("change", () => {
+      const store = state.stores.find((x) => x.id === $("#lgStore").value);
+      $("#lgUrl").value = (store && store.logo_url) || "";
+    });
+    $("#lgSave").addEventListener("click", async () => {
+      const id = $("#lgStore").value;
+      const url = $("#lgUrl").value.trim();
+      if (!id) return;
+      try {
+        await patch("/api/admin/stores/" + id, { logo_url: url || null });
+        toast(url ? "Logo saved" : "Logo cleared", "ok");
+        loadStores();
+      } catch (e) { toast(e.message, "err"); }
+    });
   }
 
   function addBranch() {
@@ -502,5 +523,6 @@ state.stores.forEach((s, i) => {
     return function () { clearTimeout(t); t = setTimeout(fn, ms); };
   }
 
-  document.addEventListener("DOMContentLoaded", boot);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
 })();

@@ -1,7 +1,7 @@
 {
-  "name": "Scan2Go - Scan, pay, walk out",
-  "short_name": "Scan2Go",
-  "description": "Queue-free self checkout for Scan2Go stores. Scan your basket, pay by UPI or cash, exit with a digital bill.",
+  "name": "QuickCart - scan, pay, walk out",
+  "short_name": "QuickCart",
+  "description": "Queue-free self checkout for QuickCart stores. Scan your basket, pay by UPI or cash, exit with a digital bill.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

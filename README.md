@@ -1,4 +1,4 @@
-# Scan2Go
+# QuickCart
 
 Queue-free self-checkout for large single-operator retail chains. The customer scans
 their own basket on the phone, pays by UPI, card or cash, gets a digital bill with a

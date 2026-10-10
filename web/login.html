@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+<title>Sign in &middot; QuickCart</title>
+<meta name="theme-color" content="#FBF9F6" />
+<link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" />
+<link rel="stylesheet" href="/css/theme.css" />
+<link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+<div class="paper-grain" aria-hidden="true"></div>
+
+<div class="stage">
+  <main class="gate-page">
+    <div class="gate-card">
+      <div class="gate-top">
+        <a class="brand" href="/">
+          <span class="brand-mark" id="mark"></span>
+          <span class="stack"><span class="brand-name">QuickCart</span><span class="brand-sub">scan, pay, go</span></span>
+        </a>
+        <a class="icon-btn sm" href="/" aria-label="Back" id="btnBack"></a>
+      </div>
+
+      <h1 class="title-md mt-24">Welcome back</h1>
+      <p class="text-dim text-sm mt-8">Choose how you want to sign in.</p>
+
+      <div class="stack gap-10 mt-20">
+        <button class="sso-btn sso-google" id="btnGoogle" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M23 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.16a5.26 5.26 0 0 1-2.28 3.45v2.86h3.69C21.74 18.7 23 15.76 23 12.27z"/><path fill="#34A853" d="M12 23c3.1 0 5.7-1.03 7.57-2.79l-3.69-2.86c-1.02.69-2.33 1.1-3.88 1.1-2.98 0-5.5-2.01-6.4-4.71H1.81v2.95A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.6 13.74a6.6 6.6 0 0 1 0-4.22V6.57H1.81a11 11 0 0 0 0 9.9l3.79-2.73z"/><path fill="#EA4335" d="M12 5.38c1.68 0 3.19.58 4.38 1.72l3.28-3.28C17.7 1.9 15.1 1 12 1a11 11 0 0 0-10.19 6.57l3.79 2.95C6.5 6.99 9.02 5.38 12 5.38z"/></svg>
+          <span>Continue with Google</span>
+        </button>
+
+        <button class="sso-btn sso-apple" id="btnApple" type="button">
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="currentColor"><path d="M16.36 12.72c-.03-2.6 2.12-3.85 2.22-3.91-1.21-1.77-3.1-2.01-3.77-2.04-1.6-.16-3.13.94-3.94.94-.81 0-2.07-.92-3.4-.89-1.75.02-3.37 1.02-4.27 2.58-1.82 3.16-.47 7.83 1.31 10.39.87 1.25 1.91 2.66 3.28 2.61 1.32-.05 1.82-.85 3.42-.85 1.59 0 2.05.85 3.44.82 1.42-.02 2.32-1.28 3.19-2.54 1-1.45 1.42-2.86 1.44-2.93-.03-.01-2.77-1.06-2.8-4.18zM13.9 4.9c.71-.87 1.2-2.07 1.07-3.27-1.03.04-2.28.69-3.02 1.55-.66.77-1.24 2-1.09 3.18 1.15.09 2.32-.58 3.04-1.46z"/></svg>
+          <span>Continue with Apple</span>
+        </button>
+
+        <div class="or-row"><i></i><span>or</span><i></i></div>
+
+        <a class="btn btn-ink btn-block btn-lg" href="/login-password.html">
+          <span>Sign in with a password</span>
+        </a>
+
+        <div class="card-glass card-pad">
+          <span class="label">or use your mobile</span>
+          <div class="phone-row mt-12">
+            <span class="cc">+91</span>
+            <input class="input mono" id="phInput" inputmode="numeric" autocomplete="tel-national" placeholder="98765 43210" maxlength="11" />
+          </div>
+          <button class="btn btn-primary btn-block mt-12" id="btnOtpSend" type="button">Send OTP</button>
+          <div id="otpStep" class="stack gap-10 hidden mt-16">
+            <div class="field">
+              <label for="otpInput">6 digit code sent to <span id="otpPhone">-</span></label>
+              <input class="input mono otp-input" id="otpInput" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" />
+            </div>
+            <p class="hint hidden" id="otpDev"></p>
+            <button class="btn btn-primary btn-block" id="btnOtpVerify" type="button">Verify and continue</button>
+            <button class="btn btn-ghost btn-block btn-sm" id="btnOtpBack" type="button">Change number</button>
+          </div>
+        </div>
+
+        <p class="err-text hidden" id="authErr"></p>
+        <p class="hint center-text">New to QuickCart? <a href="/signup.html">Create an account</a></p>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div id="googleIdentity" style="display:none"></div>
+<script src="/js/core.js"></script>
+<script src="/js/login.js"></script>
+</body>
+</html>

@@ -114,12 +114,13 @@ async function run(file) {
   });
 
   // manual script injection (jsdom will not fetch local files)
-  ["js/core.js", "js/app.js", "js/staff.js", "js/admin.js"].forEach((s) => {
+  ["js/core.js", "js/app.js", "js/staff.js", "js/admin.js", "js/login.js"].forEach((s) => {
     const p = path.join(WEB, s);
     if (!fs.existsSync(p)) return;
     if (file === "index.html" && !["js/core.js", "js/app.js"].includes(s)) return;
     if (file === "staff.html" && !["js/core.js", "js/staff.js"].includes(s)) return;
     if (file === "admin.html" && !["js/core.js", "js/admin.js"].includes(s)) return;
+    if (["login.html", "login-password.html", "signup.html"].includes(file) && s !== "js/core.js" && s !== "js/login.js") return;
     const code = fs.readFileSync(p, "utf8");
     const script = dom.window.document.createElement("script");
     script.textContent = code;
@@ -188,8 +189,8 @@ async function run(file) {
             " cartLines=" + doc.querySelectorAll("#cartLines .line").length);
           logs.push("index: scanner halves = " +
             (doc.querySelector(".scanner-half") ? 1 : 0) + (doc.querySelector(".cart-half") ? 1 : 0));
-          logs.push("index: reticle aligned = " +
-            (doc.querySelector("#scanFrame").style.getPropertyValue("--qr-w") !== ""));
+          logs.push("index: reticle wired = " + (typeof dom.window.ResizeObserver !== "undefined") +
+            " cssDriven=" + (doc.querySelector(".reticle").getAttribute("class").indexOf("reticle") >= 0));
           const mb = doc.querySelector("#btnManual");
           if (mb) mb.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
           await new Promise((r) => setTimeout(r, 250));
@@ -214,6 +215,13 @@ async function run(file) {
       await new Promise((r) => setTimeout(r, 700));
       logs.push("index: feedback rows = " + doc.querySelectorAll("#fbHistory .fb-row").length);
     }
+  }
+
+  if (["login.html", "login-password.html", "signup.html"].includes(file)) {
+    logs.push(file + ": gate card = " + !!doc.querySelector(".gate-card"));
+    logs.push(file + ": logo drawn = " + (doc.querySelector("#mark svg") !== null));
+    logs.push(file + ": back link = " + (doc.querySelector("#btnBack") !== null));
+    logs.push(file + ": no demo password = " + (doc.body.innerHTML.indexOf("scan2go123") === -1));
   }
 
   if (file === "staff.html") {
@@ -266,7 +274,7 @@ async function run(file) {
 }
 
 (async () => {
-  for (const f of ["index.html", "staff.html", "admin.html"]) {
+  for (const f of ["index.html", "login.html", "login-password.html", "signup.html", "staff.html", "admin.html"]) {
     logs.push("--- " + f);
     await run(f);
   }

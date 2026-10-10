@@ -47,34 +47,92 @@
   }
 
   /* ================================================================ views */
-  function show(name) {
+  const VIEW_STACK_LIMIT = 12;
+  let suppressPop = false;
+
+  /* Push a history entry per view so the Android back button and the browser
+     back button walk through the app instead of leaving it. */
+  function pushView(name) {
+    try {
+      if (!history.state || history.state.v !== name) {
+        history.pushState({ v: name, t: Date.now() }, "", location.pathname + "?v=" + name);
+      }
+    } catch (e) { /* history unavailable */ }
+  }
+
+  function goBack() {
+    const stack = [state.view, ...viewHistory];
+    if (stack.length > 1) {
+      suppressPop = true;
+      history.back();
+      // the popstate handler swaps the view; if the browser refuses, fall back
+      setTimeout(() => { if (suppressPop) { suppressPop = false; show(stack[1]); } }, 260);
+      return;
+    }
+    if (state.view !== "scan" && session.branch) { show("scan"); return; }
+    show("cities");
+  }
+
+  let viewHistory = [];
+
+  window.addEventListener("popstate", (e) => {
+    const target = (e.state && e.state.v) || null;
+    if (target && target !== state.view) {
+      show(target, true);
+    } else {
+      suppressPop = false;
+      viewHistory = [];
+    }
+  });
+
+  function show(name, fromPop) {
     const next = $("#view-" + name);
     if (!next) return;
     if (state.view === name) return;
+
     const prev = state.view ? $("#view-" + state.view) : null;
     if (prev) {
       prev.classList.add("leaving");
       setTimeout(() => prev.classList.remove("active", "leaving"), 250);
     }
-    setTimeout(() => {
+
+    if (!fromPop && prev) {
+      viewHistory.unshift(state.view);
+      if (viewHistory.length > VIEW_STACK_LIMIT) viewHistory.pop();
+      pushView(name);
+    }
+
+    // activate after the outgoing view is gone, and let layout settle
+    const activate = () => {
       next.classList.add("active");
       window.scrollTo({ top: 0 });
-    }, prev ? 140 : 0);
+      onViewReady(name);
+    };
+    if (prev) setTimeout(activate, 140);
+    else activate();
 
     state.view = name;
     $("#topbar").hidden = !isSignedIn();
     stopTimers();
+  }
 
-    if (name !== "scan") stopCamera();
+  function onViewReady(name) {
     if (name === "cities") loadCities();
     if (name === "stores") renderStores();
     if (name === "branches") renderBranchView();
-    if (name === "scan") startCamera();
     if (name === "checkout") renderCheckout();
     if (name === "orders") loadOrders();
     if (name === "bill") renderBill();
     if (name === "profile") renderProfile();
     if (name === "auth") resetAuthErrors();
+    if (name === "scan") {
+      // the camera can only start once the view is actually laid out
+      stopCamera();
+      observeFrame();
+      requestAnimationFrame(() => requestAnimationFrame(() => startCamera()));
+    } else {
+      stopCamera();
+    }
   }
 
   function stopTimers() {
@@ -126,15 +184,23 @@
       "#btnHome": "pin", "#btnOrders": "history", "#brBack": "arrowLeft",
       "#stBack": "arrowLeft", "#coBack": "arrowLeft", "#orBack": "arrowLeft",
       "#pfBack": "arrowLeft", "#modalX": "x", "#btnPay": "shield",
-      "#btnProfile": "user", "#citySearchIcon": "search", "#storeSearchIcon": "search",
+      "#citySearchIcon": "search", "#storeSearchIcon": "search",
       "#citySearchClear": "x", "#btnStartScan": "scan",
       "#pfOrdersIc": "receipt", "#pfStoreIc": "pin", "#pfHelpIc": "info", "#pfOutIc": "logout",
       "#pfChev1": "arrowRight", "#pfChev2": "arrowRight", "#pfChev3": "arrowRight", "#pfChev4": "arrowRight",
+      "#scanClose": "x",
     };
     Object.keys(simple).forEach((sel) => {
       const node = $(sel);
-      if (node && node.tagName.toLowerCase() !== "button") node.innerHTML = icon(simple[sel]);
+      if (node) node.innerHTML = icon(simple[sel]);
     });
+
+    const av = $("#btnProfile");
+    const user = session.user;
+    av.innerHTML = user
+      ? '<span class="av-text">' + esc(initials(user.full_name || user.email || user.phone)) + "</span>"
+      : icon("user");
+
     $("#btnFlip").innerHTML = icon("camera") + "<span>Flip</span>";
     $("#btnManual").innerHTML = icon("keyboard") + "<span>Type code</span>";
     $("#btnCheckout").innerHTML = icon("bolt") + "<span>Checkout</span>";
@@ -153,11 +219,23 @@
     $("[data-ic='card']").innerHTML = icon("card");
     $("[data-ic='cash']").innerHTML = icon("cash");
 
-    const av = $("#btnProfile");
-    const user = session.user;
-    av.innerHTML = user
-      ? '<span class="av-text">' + esc(initials(user.full_name || user.email || user.phone)) + "</span>"
-      : icon("user");
+    const rating = $("#fbRating");
+    if (rating && !rating.childElementCount) {
+      for (let i = 1; i <= 5; i++) {
+        const btn = el("button", {
+          class: "star", type: "button", "data-star": i,
+          "aria-label": i + " star" + (i > 1 ? "s" : ""),
+          html: icon("star"),
+        });
+        btn.addEventListener("click", () => setRating(i));
+        rating.appendChild(btn);
+      }
+    }
+  }
+
+  function setRating(n) {
+    state.rating = n;
+    $$("#fbRating .star").forEach((s) => s.classList.toggle("on", Number(s.dataset.star) <= n));
   }
 
   /* ================================================================= auth */
@@ -334,7 +412,7 @@
     }
   }
 
-  function onSignedIn(user) {
+  function onSignedIn(user, silent) {
     if (!user || user.role !== "customer") {
       session.clear();
       authError("This app is for customer accounts.");
@@ -343,28 +421,25 @@
     }
     $("#topbar").hidden = false;
     icons();
-    const saved = session.branch;
-    if (saved && saved.id) {
-      show("scan");
-      refreshCart().catch(() => {});
-    } else {
-      show("cities");
-    }
+    restoreLocation().then((restored) => {
+      if (!restored) show("cities");
+    });
+    if (!silent) return;
   }
 
   function wireNav() {
     $("#btnHome").addEventListener("click", () => show("cities"));
     $("#btnProfile").addEventListener("click", () => show("profile"));
     $("#btnOrders").addEventListener("click", () => show("orders"));
-    $("#orBack").addEventListener("click", () => show(session.branch ? "scan" : "cities"));
-    $("#coBack").addEventListener("click", () => show("scan"));
+    $("#orBack").addEventListener("click", goBack);
+    $("#coBack").addEventListener("click", goBack);
+    $("#stBack").addEventListener("click", goBack);
+    $("#brBack").addEventListener("click", goBack);
+    $("#pfBack").addEventListener("click", goBack);
     $("#coChangeBranch").addEventListener("click", () => show("cities"));
-    $("#btnCancelPay").addEventListener("click", () => show("checkout"));
+    $("#btnCancelPay").addEventListener("click", goBack);
     $("#btnBillOrders").addEventListener("click", () => show("orders"));
-    $("#scanClose").addEventListener("click", () => {
-      stopCamera();
-      show(session.branch ? "cities" : "cities");
-    });
+    $("#scanClose").addEventListener("click", () => { stopCamera(); show("cities"); });
     $("#btnNewScan").addEventListener("click", async () => {
       try {
         state.cart = await post("/api/cart/select-branch", { branch_id: session.branch.id });
@@ -592,7 +667,14 @@
       const cart = await post("/api/cart/select-branch", { branch_id: branch.id });
       state.cart = cart;
       state.branch = branch;
-      session.branch = { id: branch.id, name: branch.name, store: state.store ? state.store.name : "" };
+      // remember the choice so the app never asks again
+      session.branch = {
+        id: branch.id,
+        name: branch.name,
+        city: branch.city,
+        store: state.store ? state.store.name : "",
+        storeId: state.store ? state.store.id : null,
+      };
       $("#barBrand").textContent = state.store ? state.store.name : "";
       $("#barBranch").textContent = branch.name;
       renderCart();
@@ -601,6 +683,38 @@
     } catch (err) {
       toast(err.message, "err");
     }
+  }
+
+  /* On launch: use the saved location if it still exists, otherwise ask again. */
+  async function restoreLocation() {
+    const saved = session.branch;
+    if (!saved || !saved.id) return false;
+    try {
+      const stores = await get("/api/stores");
+      for (const store of stores) {
+        const found = (store.branches || []).find((b) => b.id === saved.id);
+        if (!found) continue;
+        state.store = store;
+        state.branch = found;
+        state.city = { name: found.city };
+        S.brandVars(store);
+        $("#barBrand").textContent = store.name;
+        $("#barBranch").textContent = found.name;
+        // the basket may have been converted to an order last session
+        try {
+          state.cart = await get("/api/cart");
+        } catch (e) {
+          state.cart = await post("/api/cart/select-branch", { branch_id: found.id });
+        }
+        renderCart();
+        show("scan");
+        return true;
+      }
+    } catch (e) {
+      /* fall through to the city picker */
+    }
+    session.branch = null;
+    return false;
   }
 
   /* ============================================================== scanner */
@@ -625,21 +739,58 @@
     return { w: Math.min(boxW, w - 24), h: Math.min(boxH, h - 40), top: (h - Math.min(boxH, h - 40)) / 2 };
   }
 
+  /* Keep the reticle locked to the frame whatever its size becomes. */
+  let frameObserver = null;
+
+  function observeFrame() {
+    const frame = $("#scanFrame");
+    const mount = $("#camMount");
+    if (!frame || !mount) return;
+    if (frameObserver) frameObserver.disconnect();
+    const repaint = () => {
+      if (!frame.clientWidth || !frame.clientHeight) return;
+      const box = qrboxSize();
+      paintReticle(box, mount);
+      if (state.cameraOn) alignScannerVideo(mount, box);
+    };
+    if (window.ResizeObserver) {
+      frameObserver = new ResizeObserver(repaint);
+      frameObserver.observe(frame);
+    }
+    window.addEventListener("orientationchange", () => setTimeout(repaint, 220));
+    repaint();
+  }
+
   async function startCamera() {
     if (state.cameraOn) return;
     const mount = $("#camMount");
+    const frame = $("#scanFrame");
+    if (!mount || !frame) return;
+
     const box = qrboxSize();
-    // paint first so the reticle is always aligned, camera or not
     paintReticle(box, mount);
+
+    // the container must have a real size before the scanner starts
+    if (!frame.clientWidth || !frame.clientHeight) {
+      setTimeout(startCamera, 120);
+      return;
+    }
     if (!("Html5Qrcode" in window)) {
       scanStatus("Scanner library did not load. Use Type code.", "err");
       return;
     }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      scanStatus("Camera needs a secure (https) connection.", "err");
+      return;
+    }
+
     try {
       state.scanner = new Html5Qrcode("camMount", { verbose: false });
       await state.scanner.start(
-        { facingMode: state.facing },
-        { fps: 12, aspectRatio: box.w / box.h, qrbox: { width: box.w, height: box.h } },
+        state.facing === "user"
+          ? { facingMode: "user" }
+          : { facingMode: { exact: "environment" } },
+        { fps: 10, disableFlip: true, aspectRatio: box.w / box.h, qrbox: { width: box.w, height: box.h } },
         onScanSuccess,
         () => {}
       );
@@ -648,10 +799,29 @@
       scanStatus("Point at a product barcode");
     } catch (err) {
       state.cameraOn = false;
-      scanStatus("No camera here. Tap Type code instead.", "err");
-      toast("Camera unavailable. Use Type code to add items.", "info", 4200);
+      const why = String((err && (err.name || err.message)) || "");
+      if (/NotAllowed|Permission/i.test(why)) {
+        scanStatus("Camera blocked. Allow it in your browser settings.", "err");
+        toast("Camera permission was blocked. Allow camera for this site and retry.", "err", 5200);
+      } else if (/NotFound|NotReadable|Overconstrained/i.test(why)) {
+        scanStatus("No camera found on this device.", "err");
+        toast("No camera on this device. Use Type code instead.", "info", 4200);
+      } else if (/secure|Insecure|https/i.test(why)) {
+        scanStatus("Camera needs https. Open the secure link.", "err");
+        toast("The camera only works over https.", "err", 5000);
+      } else {
+        scanStatus("Camera unavailable. Tap Type code instead.", "err");
+      }
+      console.warn("[scan2go] camera start failed:", err);
     }
   }
+
+  /* Re-try the camera after a permission change or a background/foreground cycle. */
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && state.view === "scan" && !state.cameraOn) {
+      requestAnimationFrame(() => requestAnimationFrame(() => startCamera()));
+    }
+  });
 
   function paintReticle(box, mount) {
     const frame = $("#scanFrame");
@@ -1165,16 +1335,6 @@
       ].join(""));
     });
     $("#pfLogout").addEventListener("click", signOut);
-
-    const rating = $("#fbRating");
-    for (let i = 1; i <= 5; i++) {
-      const btn = el("button", { class: "star", type: "button", "data-star": i, "aria-label": i + " star" + (i > 1 ? "s" : "") });
-      btn.addEventListener("click", () => {
-        state.rating = i;
-        $$("#fbRating .star").forEach((s) => s.classList.toggle("on", Number(s.dataset.star) <= i));
-      });
-      rating.appendChild(btn);
-    }
     $("#btnFeedback").addEventListener("click", sendFeedback);
   }
 
@@ -1291,5 +1451,6 @@
     }
   }
 
-  document.addEventListener("DOMContentLoaded", boot);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
 })();

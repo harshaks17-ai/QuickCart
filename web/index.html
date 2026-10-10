@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
-<title>Scan2Go &middot; Scan, pay, walk out</title>
+<title>QuickCart &middot; scan, pay, walk out</title>
 <meta name="description" content="Queue-free self checkout. Choose your city and store, scan your basket, pay and walk out." />
 <meta name="theme-color" content="#FBF9F6" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -26,8 +26,8 @@
 <section id="splash" class="splash">
   <div class="splash-inner">
     <div class="splash-mark" id="splashMark"></div>
-    <h1 class="splash-word"><span class="sw-a">Scan</span><span class="sw-b">2Go</span></h1>
-    <p class="splash-line">Self checkout for India's supermarkets</p>
+    <h1 class="splash-word"><span class="sw-a">Quick</span><span class="sw-b">Cart</span></h1>
+    <p class="splash-line">Scan your basket &middot; pay in seconds &middot; walk straight out</p>
     <div class="splash-bar"><i></i></div>
     <p class="splash-step" id="splashStep">Waking the scanners</p>
   </div>
@@ -93,7 +93,11 @@
 
             <div class="or-row"><i></i><span>or use a password</span><i></i></div>
 
-            <details class="pw-details">
+            <a class="btn btn-ink btn-block" href="/login-password.html" id="linkPassword">
+              <span>Sign in with a password</span>
+            </a>
+
+            <details class="pw-details" hidden>
               <summary>Sign in with password</summary>
               <div class="stack gap-10 mt-12">
                 <div class="field">
@@ -108,7 +112,11 @@
               </div>
             </details>
 
-            <details class="pw-details">
+            <a class="btn btn-ghost btn-block" href="/signup.html" id="linkSignup">
+              <span>Create an account</span>
+            </a>
+
+            <details class="pw-details" hidden>
               <summary>Create an account with a password</summary>
               <div class="stack gap-10 mt-12">
                 <div class="field"><label for="suName">Full name</label><input class="input" id="suName" autocomplete="name" placeholder="Your name" /></div>
@@ -136,9 +144,8 @@
   <main class="view" id="view-cities">
     <div class="wrap stack gap-18 page-pad">
       <div class="enter">
-        <span class="label">Step 1 of 3</span>
         <h2 class="title-lg mt-8">Which city are you in?</h2>
-        <p class="text-dim text-sm mt-8">We will show every Scan2Go store near you.</p>
+        <p class="text-dim text-sm mt-8">We will show every QuickCart store near you.</p>
       </div>
 
       <div class="search-row enter-2">
@@ -158,7 +165,6 @@
       <div class="row gap-12 enter">
         <button class="icon-btn" id="stBack" type="button" aria-label="Back"></button>
         <div class="stack grow" style="min-width:0">
-          <span class="label">Step 2 of 3</span>
           <h2 class="title-md truncate" id="stTitle">Stores in your city</h2>
         </div>
         <span class="badge badge-brand" id="stBadge">-</span>
@@ -247,8 +253,7 @@
     <div class="wrap-tight stack gap-16 page-pad">
       <div class="row gap-12 enter">
         <button class="icon-btn" id="coBack" type="button" aria-label="Back"></button>
-        <div class="stack grow" style="min-width:0">
-          <span class="label">Step 3 of 3</span><h2 class="title-md">Review and pay</h2>
+        <div class="stack grow" style="min-width:0"><h2 class="title-md">Review and pay</h2>
         </div>
       </div>
 

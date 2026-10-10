@@ -205,6 +205,42 @@
     power: P('<path d="M12 3v9"/><path d="M6.8 6.2a8 8 0 1 0 10.4 0"/>'),
     copy: P('<rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M15 5.5A2.5 2.5 0 0 0 12.5 3H5.5A2.5 2.5 0 0 0 3 5.5v7A2.5 2.5 0 0 0 5.5 15"/>'),
     send: P('<path d="M21 3L10.5 13.5M21 3l-6.8 18-3.7-7.5L3 9.8z"/>'),
+    star: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 2.6l2.9 5.9 6.5.95-4.7 4.6 1.1 6.45L12 17.45 6.2 20.5l1.1-6.45-4.7-4.6 6.5-.95z"/></svg>',
+    starO: P('<path d="M12 3.5l2.7 5.5 6 .9-4.35 4.25L17.4 20 12 17.15 6.6 20l1.05-5.9L3.3 9.9l6-.9z"/>'),
+    chevronLeft: P('<path d="M15 6l-6 6 6 6"/>'),
+    location: P('<path d="M12 21s7-5.7 7-11a7 7 0 1 0-14 0c0 5.3 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/>'),
+    building: P('<path d="M4 21V6l7-3v18M11 21V9l8 3v9"/><path d="M2 21h20"/><path d="M7 9v.01M7 13v.01M7 17v.01M15 13v.01M15 17v.01"/>'),
+    smile: P('<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c.9 1.2 2.1 1.8 3.5 1.8s2.6-.6 3.5-1.8"/><path d="M9 9.5v.01M15 9.5v.01"/>'),
+  };
+
+  S.emblem = function (store, cls) {
+    const id = "em" + Math.random().toString(36).slice(2, 8);
+    const accent = (store && store.accent) || "#FF5A1F";
+    const deep = (store && store.ink) || "#14181F";
+    const mark = (store && store.logo_text) || String((store && store.name) || "?").slice(0, 2).toUpperCase();
+    const logo = (store && store.logo_url) || "";
+    const body = EMBLEMS[(store && store.emblem) || "lens"] || EMBLEMS.lens;
+
+    return (
+      '<span class="' + (cls || "brand-tile") + '" style="--bc:' + accent + ';--bi:' + deep + '">' +
+      '<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+      '<defs>' +
+      '<linearGradient id="' + id + '" x1="0" y1="0" x2="1" y2="1">' +
+      '<stop offset="0%" stop-color="' + accent + '"/><stop offset="100%" stop-color="' + deep + '"/></linearGradient>' +
+      '<linearGradient id="' + id + 'g" x1="0" y1="0" x2="0" y2="1">' +
+      '<stop offset="0%" stop-color="#fff" stop-opacity=".22"/><stop offset="100%" stop-color="#fff" stop-opacity="0"/>' +
+      '</linearGradient></defs>' +
+      '<rect width="64" height="64" rx="18" fill="url(#' + id + ')"/>' +
+      '<rect width="64" height="64" rx="18" fill="url(#' + id + 'g)"/>' +
+      /* soft brand mark behind the monogram */
+      '<g transform="translate(32 26) scale(0.72) translate(-24 -24)" fill="none" stroke="#fff" ' +
+      'stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity=".5">' + body + "</g>" +
+      '<text x="32" y="50" text-anchor="middle" font-family="Space Grotesk, Segoe UI, sans-serif" ' +
+      'font-size="24" font-weight="700" fill="#fff" letter-spacing="0.5">' + mark + "</text>" +
+      "</svg>" +
+      (logo ? '<img class="tile-logo" src="' + logo + '" alt="" loading="lazy" />' : "") +
+      "</span>"
+    );
   };
 
   S.icon = function (name, cls) {
@@ -292,27 +328,7 @@
     lens: '<circle cx="24" cy="24" r="14" fill="none" stroke-width="3"/><path d="M12 24h24" stroke-width="3"/>',
   };
 
-  S.emblem = function (store, cls) {
-    if (store && store.logo_url) {
-      return '<img class="' + (cls || "bc-logo") + '" src="' + store.logo_url +
-        '" alt="' + String(store.name || "").replace(/[<>&"]/g, "") + '" loading="lazy" />';
-    }
-    const key = (store && store.emblem) || "lens";
-    const body = EMBLEMS[key] || EMBLEMS.lens;
-    const id = "em" + Math.random().toString(36).slice(2, 8);
-    const accent = (store && store.accent) || "#FF5A1F";
-    return (
-      '<span class="' + (cls || "bc-logo") + '" data-emblem="' + key + '">' +
-      '<svg viewBox="0 0 48 48" fill="none" stroke="' + accent + '" stroke-linecap="round" stroke-linejoin="round" ' +
-      'style="width:100%;height:100%">' +
-      '<defs><linearGradient id="' + id + '" x1="0" y1="0" x2="1" y2="1">' +
-      '<stop offset="0%" stop-color="' + accent + '"/><stop offset="100%" stop-color="' +
-      ((store && store.ink) || "#14181F") + '"/></linearGradient></defs>' +
-      '<g fill="none">' + body.replace(/stroke-width="3"/g, "") + "</g>" +
-      '<g stroke="url(#' + id + ')" stroke-width="3">' + body + "</g>" +
-      "</svg></span>"
-    );
-  };
+
 
   /* --------------------------------------------------------------- toasts */
   S.toast = function (message, kind, ms) {

@@ -71,7 +71,7 @@ st, stores = req("/api/stores")
 check("stores", st == 200 and len(stores) >= 1, f"{len(stores) if isinstance(stores, list) else stores}")
 check("12 supermarket brands", len(stores) == 12, str(len(stores)))
 check("brand colours present", all(s.get("accent") for s in stores), "")
-check("49 branches total", sum(len(s["branches"]) for s in stores) == 49,
+check("96 branches total", sum(len(s["branches"]) for s in stores) == 96,
       str(sum(len(s["branches"]) for s in stores)))
 
 st, cust = req("/api/auth/login", "POST", {"identifier": "customer@scan2go.test", "password": PASSWORD})
