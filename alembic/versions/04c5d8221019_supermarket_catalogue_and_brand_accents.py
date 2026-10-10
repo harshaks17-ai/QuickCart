@@ -1,8 +1,8 @@
-"""initial schema
+"""supermarket catalogue and brand accents
 
-Revision ID: ff0cd8f37d76
+Revision ID: 04c5d8221019
 Revises: 
-Create Date: 2026-10-10 16:40:34.681668
+Create Date: 2026-10-10 17:34:57.700734
 """
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision = 'ff0cd8f37d76'
+revision = '04c5d8221019'
 down_revision = None
 branch_labels = None
 depends_on = None
@@ -29,30 +29,14 @@ def upgrade() -> None:
     sa.Column('seq', sa.Integer(), nullable=False),
     sa.PrimaryKeyConstraint('branch_id', name=op.f('pk_bill_counters'))
     )
-    op.create_table('products',
-    sa.Column('id', sa.String(length=36), nullable=False),
-    sa.Column('barcode', sa.String(length=32), nullable=False),
-    sa.Column('name', sa.String(length=180), nullable=False),
-    sa.Column('brand', sa.String(length=80), nullable=False),
-    sa.Column('category', sa.String(length=80), nullable=False),
-    sa.Column('hsn_code', sa.String(length=12), nullable=False),
-    sa.Column('gst_percent', sa.Integer(), nullable=False),
-    sa.Column('unit', sa.String(length=16), nullable=False),
-    sa.Column('mrp_paise', sa.Integer(), nullable=False),
-    sa.Column('is_active', sa.Boolean(), nullable=False),
-    sa.Column('created_at', sa.DateTime(), server_default=sa.text('(CURRENT_TIMESTAMP)'), nullable=False),
-    sa.Column('updated_at', sa.DateTime(), server_default=sa.text('(CURRENT_TIMESTAMP)'), nullable=False),
-    sa.PrimaryKeyConstraint('id', name=op.f('pk_products'))
-    )
-    with op.batch_alter_table('products', schema=None) as batch_op:
-        batch_op.create_index(batch_op.f('ix_products_barcode'), ['barcode'], unique=True)
-        batch_op.create_index(batch_op.f('ix_products_category'), ['category'], unique=False)
-
     op.create_table('stores',
     sa.Column('id', sa.String(length=36), nullable=False),
     sa.Column('name', sa.String(length=120), nullable=False),
     sa.Column('code', sa.String(length=24), nullable=False),
     sa.Column('logo_text', sa.String(length=4), nullable=False),
+    sa.Column('tagline', sa.String(length=120), nullable=False),
+    sa.Column('accent', sa.String(length=9), nullable=False),
+    sa.Column('ink', sa.String(length=9), nullable=False),
     sa.Column('is_active', sa.Boolean(), nullable=False),
     sa.Column('created_at', sa.DateTime(), server_default=sa.text('(CURRENT_TIMESTAMP)'), nullable=False),
     sa.Column('updated_at', sa.DateTime(), server_default=sa.text('(CURRENT_TIMESTAMP)'), nullable=False),
@@ -93,6 +77,29 @@ def upgrade() -> None:
     with op.batch_alter_table('branches', schema=None) as batch_op:
         batch_op.create_index(batch_op.f('ix_branches_code'), ['code'], unique=True)
         batch_op.create_index(batch_op.f('ix_branches_store_id'), ['store_id'], unique=False)
+
+    op.create_table('products',
+    sa.Column('id', sa.String(length=36), nullable=False),
+    sa.Column('supermarket_id', sa.String(length=36), nullable=False),
+    sa.Column('barcode', sa.String(length=32), nullable=False),
+    sa.Column('name', sa.String(length=180), nullable=False),
+    sa.Column('brand', sa.String(length=80), nullable=False),
+    sa.Column('category', sa.String(length=80), nullable=False),
+    sa.Column('hsn_code', sa.String(length=12), nullable=False),
+    sa.Column('gst_percent', sa.Integer(), nullable=False),
+    sa.Column('unit', sa.String(length=16), nullable=False),
+    sa.Column('mrp_paise', sa.Integer(), nullable=False),
+    sa.Column('image_hue', sa.Integer(), nullable=False),
+    sa.Column('is_active', sa.Boolean(), nullable=False),
+    sa.Column('created_at', sa.DateTime(), server_default=sa.text('(CURRENT_TIMESTAMP)'), nullable=False),
+    sa.Column('updated_at', sa.DateTime(), server_default=sa.text('(CURRENT_TIMESTAMP)'), nullable=False),
+    sa.ForeignKeyConstraint(['supermarket_id'], ['stores.id'], name=op.f('fk_products_supermarket_id_stores'), ondelete='CASCADE'),
+    sa.PrimaryKeyConstraint('id', name=op.f('pk_products'))
+    )
+    with op.batch_alter_table('products', schema=None) as batch_op:
+        batch_op.create_index(batch_op.f('ix_products_barcode'), ['barcode'], unique=True)
+        batch_op.create_index(batch_op.f('ix_products_category'), ['category'], unique=False)
+        batch_op.create_index(batch_op.f('ix_products_supermarket_id'), ['supermarket_id'], unique=False)
 
     op.create_table('branch_products',
     sa.Column('id', sa.String(length=36), nullable=False),
@@ -498,6 +505,12 @@ def downgrade() -> None:
         batch_op.drop_index(batch_op.f('ix_branch_products_branch_id'))
 
     op.drop_table('branch_products')
+    with op.batch_alter_table('products', schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f('ix_products_supermarket_id'))
+        batch_op.drop_index(batch_op.f('ix_products_category'))
+        batch_op.drop_index(batch_op.f('ix_products_barcode'))
+
+    op.drop_table('products')
     with op.batch_alter_table('branches', schema=None) as batch_op:
         batch_op.drop_index(batch_op.f('ix_branches_store_id'))
         batch_op.drop_index(batch_op.f('ix_branches_code'))
@@ -511,11 +524,6 @@ def downgrade() -> None:
         batch_op.drop_index(batch_op.f('ix_stores_code'))
 
     op.drop_table('stores')
-    with op.batch_alter_table('products', schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f('ix_products_category'))
-        batch_op.drop_index(batch_op.f('ix_products_barcode'))
-
-    op.drop_table('products')
     op.drop_table('bill_counters')
     op.drop_table('app_settings')
     # ### end Alembic commands ###

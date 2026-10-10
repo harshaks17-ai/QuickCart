@@ -12,6 +12,9 @@ class StoreOut(ORMBase):
     name: str
     code: str
     logo_text: str
+    tagline: str = ""
+    accent: str = "#FF5A1F"
+    ink: str = "#14181F"
     is_active: bool
     branches: list["BranchOut"] = []
 
@@ -43,6 +46,7 @@ class ProductOut(ORMBase):
     gst_percent: int
     unit: str
     mrp_paise: int
+    image_hue: int = 20
     is_active: bool
 
 
@@ -68,6 +72,7 @@ class OfferChip(CamelBase):
     name: str
     offer_type: str
     detail: str
+    product_ids: list[str] = []
 
 
 class CartLineOut(CamelBase):

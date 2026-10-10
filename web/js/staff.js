@@ -23,7 +23,10 @@
   /* ----------------------------------------------------------------- boot */
   async function boot() {
     S.ripple(document);
-    S.parallax($("#aurora"));
+    ["#dashMark", "#sideMark"].forEach((sel, i) => {
+      const node = $(sel);
+      if (node) node.innerHTML = S.logo({ id: "st" + i, accent: "#FF5A1F", accent2: "#0E8F8F", spin: false });
+    });
     icons();
 
     $("#gGo").addEventListener("click", login);

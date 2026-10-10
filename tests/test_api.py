@@ -8,15 +8,24 @@ import uuid
 
 from app.services.payments import expected_signature
 
-BARCODES = ["8901234567890", "8901725100087", "8901063093116", "8901491109871", "8901491101815"]
+
+def branch_of(client):
+    stores = client.get("/api/stores").json()
+    return stores[0]["branches"][0]
+
+
+def codes_at(client, branch_id, limit=5, headers=None):
+    found = client.get(
+        f"/api/products/search?branch_id={branch_id}&q=&limit={limit}", headers=headers
+    ).json()
+    return [i["barcode"] for i in found.get("items", [])]
 
 
 def pay_order(client, headers, codes=None, key=None):
     """Create a fresh basket and check out online through the test gateway."""
-    stores = client.get("/api/stores").json()
-    branch = stores[0]["branches"][0]
+    branch = branch_of(client)
     client.post("/api/cart/select-branch", json={"branch_id": branch["id"]}, headers=headers)
-    for code in codes or BARCODES[:4]:
+    for code in codes or codes_at(client, branch["id"], 4, headers):
         res = client.post("/api/cart/items", json={"barcode": code, "qty": 1}, headers=headers)
         assert res.status_code == 200, res.text
     res = client.post(
@@ -113,15 +122,15 @@ def test_branch_selection_and_empty_cart(client, customer, branch_id):
     assert res.json()["item_count"] == 0
 
 
-def test_add_scan_and_remove(client, customer, cart):
-    for code in BARCODES:
+def test_add_scan_and_remove(client, customer, cart, branch, sample_barcodes):
+    for code in sample_barcodes:
         res = client.post("/api/cart/items", json={"barcode": code, "qty": 1}, headers=customer)
         assert res.status_code == 200
     data = res.json()
-    assert data["item_count"] == 5
+    assert data["item_count"] == len(sample_barcodes)
     assert data["total_paise"] > 0
 
-    scan = client.post("/api/cart/scan", json={"barcode": BARCODES[0]}, headers=customer)
+    scan = client.post("/api/cart/scan", json={"barcode": sample_barcodes[0]}, headers=customer)
     assert scan.status_code == 200
     assert scan.json()["name"]
 
@@ -138,8 +147,8 @@ def test_unknown_barcode(client, customer, cart):
     assert res.json()["error"]["code"] == "barcode_unknown"
 
 
-def test_totals_match_server_calculation(client, customer, cart):
-    for code in BARCODES[:4]:
+def test_totals_match_server_calculation(client, customer, cart, branch):
+    for code in codes_at(client, branch["id"], 4, customer):
         client.post("/api/cart/items", json={"barcode": code, "qty": 2}, headers=customer)
     c = client.get("/api/cart", headers=customer).json()
     assert c["subtotal_paise"] == sum(l["gross_paise"] for l in c["lines"])
@@ -149,14 +158,21 @@ def test_totals_match_server_calculation(client, customer, cart):
     assert sum(s["cgst_paise"] + s["sgst_paise"] for s in c["gst_breakup"]) == c["gst_total_paise"]
 
 
-def test_offers_apply_and_recalculate(client, customer, cart):
-    client.post("/api/cart/items", json={"barcode": "8901234567890", "qty": 3}, headers=customer)
+def test_offers_apply_and_recalculate(client, customer, cart, branch, sample_barcodes):
+    offers = client.get(f"/api/offers?branch_id={branch['id']}").json()
+    eligible = {pid for o in offers for pid in o.get("product_ids", [])}
+    stocked = client.get(f"/api/products/search?branch_id={branch['id']}&q=&limit=40", headers=customer).json().get("items", [])
+    hits = [i for i in stocked if i["product_id"] in eligible]
+    assert hits, "this branch should stock at least one product that has an offer"
+
+    for item in hits[:2]:
+        client.post("/api/cart/items", json={"barcode": item["barcode"], "qty": 2}, headers=customer)
     with_offer = client.get("/api/cart", headers=customer).json()
     assert with_offer["discount_total_paise"] > 0
-    assert any("Dairy" in o["name"] for o in with_offer["applied_offers"])
+    assert with_offer["applied_offers"], "an offer should apply to the basket"
 
     client.delete("/api/cart", headers=customer)
-    client.post("/api/cart/items", json={"barcode": "8901063012345", "qty": 1}, headers=customer)
+    client.post("/api/cart/items", json={"barcode": "0000000000000", "qty": 1}, headers=customer)
     without = client.get("/api/cart", headers=customer).json()
     assert without["item_count"] == 0  # unknown barcode is rejected, basket stays empty
 
@@ -181,7 +197,7 @@ def test_online_payment_flow_and_exit_pass(client, customer):
     assert ok.status_code == 200, ok.text
     paid = ok.json()
     assert paid["status"] == "paid"
-    assert paid["bill"]["bill_no"].startswith("CEN-")
+    assert paid["bill"]["bill_no"].startswith(branch_of(client)["code"][:2])
     assert paid["exit_token"]["code"]
 
     again = confirm(client, customer, payment)
@@ -215,10 +231,9 @@ def test_tampered_exit_pass_rejected(client, customer, staff):
 
 
 def test_cash_order_needs_staff_confirmation(client, customer, staff):
-    stores = client.get("/api/stores").json()
-    branch = stores[0]["branches"][0]
+    branch = branch_of(client)
     client.post("/api/cart/select-branch", json={"branch_id": branch["id"]}, headers=customer)
-    for code in BARCODES[:2]:
+    for code in codes_at(client, branch["id"], 2, customer):
         client.post("/api/cart/items", json={"barcode": code, "qty": 1}, headers=customer)
 
     res = client.post(
@@ -240,10 +255,9 @@ def test_cash_order_needs_staff_confirmation(client, customer, staff):
 
 
 def test_checkout_is_idempotent(client, customer):
-    stores = client.get("/api/stores").json()
-    branch = stores[0]["branches"][0]
+    branch = branch_of(client)
     client.post("/api/cart/select-branch", json={"branch_id": branch["id"]}, headers=customer)
-    client.post("/api/cart/items", json={"barcode": BARCODES[0], "qty": 1}, headers=customer)
+    client.post("/api/cart/items", json={"barcode": codes_at(client, branch["id"], 1, customer)[0], "qty": 1}, headers=customer)
     key = "dup-" + uuid.uuid4().hex[:8]
     first = client.post("/api/checkout", json={"payment_mode": "cash", "idempotency_key": key}, headers=customer)
     assert first.status_code == 200, first.text
@@ -254,8 +268,7 @@ def test_checkout_is_idempotent(client, customer):
 
 
 def test_empty_cart_cannot_check_out(client, customer):
-    stores = client.get("/api/stores").json()
-    branch = stores[0]["branches"][0]
+    branch = branch_of(client)
     client.post("/api/cart/select-branch", json={"branch_id": branch["id"]}, headers=customer)
     res = client.post(
         "/api/checkout", json={"payment_mode": "cash", "idempotency_key": "empty-" + uuid.uuid4().hex[:8]}, headers=customer
@@ -264,15 +277,15 @@ def test_empty_cart_cannot_check_out(client, customer):
 
 
 def test_stock_drops_only_after_payment(client, customer, staff):
-    body = pay_order(client, customer, codes=["8901491109871"], key="stock-" + uuid.uuid4().hex[:8])
-    before = _stock(client, staff, "8901491109871")
+    branch = branch_of(client)
+    code = codes_at(client, branch["id"], 1, customer)[0]
+    body = pay_order(client, customer, codes=[code], key="stock-" + uuid.uuid4().hex[:8])
+    before = _stock(client, staff, code)
     client.get("/api/checkout/status/" + body["order"]["order_id"], headers=customer)
-    mid = _stock(client, staff, "8901491109871")
-    assert mid == before
+    assert _stock(client, staff, code) == before
 
     confirm(client, customer, body["payment"])
-    after = _stock(client, staff, "8901491109871")
-    assert after == before - 1
+    assert _stock(client, staff, code) == before - 1
 
 
 def _stock(client, staff, barcode):
@@ -282,14 +295,15 @@ def _stock(client, staff, barcode):
 
 
 def test_restock_adds_stock(client, staff):
-    before = _stock(client, staff, "8901725100087")
+    code = client.get("/api/staff/inventory", headers=staff).json()["items"][0]["barcode"]
+    before = _stock(client, staff, code)
     res = client.post(
         "/api/staff/inventory/restock",
-        json={"barcode": "8901725100087", "quantity": 7, "note": "unit test"},
+        json={"barcode": code, "quantity": 7, "note": "unit test"},
         headers=staff,
     )
     assert res.status_code == 200
-    assert _stock(client, staff, "8901725100087") == before + 7
+    assert _stock(client, staff, code) == before + 7
 
 
 def test_bill_pdf_and_history(client, customer):

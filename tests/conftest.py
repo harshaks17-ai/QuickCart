@@ -83,6 +83,19 @@ def branch_id(client) -> str:
 
 
 @pytest.fixture()
+def branch(client) -> dict:
+    stores = client.get("/api/stores").json()
+    return {"store": stores[0], "branch": stores[0]["branches"][0], "id": stores[0]["branches"][0]["id"]}
+
+
+@pytest.fixture()
+def sample_barcodes(client, branch, customer) -> list[str]:
+    """Barcodes that actually exist at this branch, straight from the catalogue."""
+    found = client.get(f"/api/products/search?branch_id={branch['id']}&q=&limit=6", headers=customer).json()
+    return [item["barcode"] for item in found.get("items", [])]
+
+
+@pytest.fixture()
 def cart(client, customer, branch_id):
     res = client.post("/api/cart/select-branch", json={"branch_id": branch_id}, headers=customer)
     assert res.status_code == 200, res.text

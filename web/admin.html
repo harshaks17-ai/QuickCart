@@ -4,22 +4,20 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Scan2Go &middot; Admin Console</title>
-<meta name="theme-color" content="#05020c" />
+<meta name="theme-color" content="#FBF9F6" />
 <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" />
 <link rel="stylesheet" href="/css/theme.css" />
 <link rel="stylesheet" href="/css/dash.css" />
 </head>
 <body>
-<div class="aurora" id="aurora" aria-hidden="true">
-  <span class="b1"></span><span class="b2"></span><span class="b3"></span><span class="b4"></span>
-</div>
-<div class="grain" aria-hidden="true"></div>
+<div class="paper-grain" aria-hidden="true"></div>
+
 
 <div id="gate" class="gate-shell">
   <div class="gate">
     <div class="gate-logo">
-      <div class="prism" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="brand-mark" id="dashMark"></div>
       <div class="center-text">
         <h1 class="title-lg">Admin Console</h1>
         <p class="text-dim text-sm">Every store, branch and rupee</p>
@@ -54,7 +52,7 @@
 <div class="dash" id="app" hidden>
   <aside class="side">
     <div class="side-brand">
-      <div class="prism" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="brand-mark" id="sideMark"></div>
       <div class="stack">
         <span class="brand-name">Scan2Go</span>
         <span class="brand-sub">admin console</span>
@@ -152,12 +150,14 @@
       <div class="card card-pad">
         <h3 class="title-md mb-16">Add a product</h3>
         <div class="grid grid-3">
+          <div class="field"><label for="npStore">Supermarket</label><select class="input" id="npStore"></select></div>
           <div class="field"><label for="npBarcode">Barcode</label><input class="input mono" id="npBarcode" placeholder="8901234567890" /></div>
           <div class="field"><label for="npName">Name</label><input class="input" id="npName" placeholder="Product name" /></div>
           <div class="field"><label for="npBrand">Brand</label><input class="input" id="npBrand" /></div>
           <div class="field"><label for="npCat">Category</label><input class="input" id="npCat" value="General" /></div>
           <div class="field"><label for="npGst">GST percent</label><input class="input" id="npGst" type="number" value="5" min="0" max="28" /></div>
           <div class="field"><label for="npMrp">MRP (paise)</label><input class="input" id="npMrp" type="number" value="10000" /></div>
+          <div class="field"><label for="npHue">Tile colour (0-360)</label><input class="input" id="npHue" type="number" value="20" min="0" max="360" /></div>
         </div>
         <p class="err-text hidden" id="npErr"></p>
         <button class="btn btn-primary" id="npGo" type="button"></button>

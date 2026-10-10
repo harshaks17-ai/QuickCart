@@ -17,7 +17,10 @@
 
   async function boot() {
     S.ripple(document);
-    S.parallax($("#aurora"));
+    ["#dashMark", "#sideMark"].forEach((sel, i) => {
+      const node = $(sel);
+      if (node) node.innerHTML = S.logo({ id: "ad" + i, accent: "#5A4AE3", accent2: "#0E8F8F", spin: false });
+    });
     icons();
     buildNav();
 
@@ -202,11 +205,12 @@
     try {
       state.stores = await get("/api/admin/stores");
       const host = S.clear($("#storeCards"));
-      state.stores.forEach((s, i) => {
+state.stores.forEach((s, i) => {
         const card = el("div", { class: "card card-pad enter-" + Math.min(i + 1, 4) });
         card.innerHTML =
           '<div class="row between"><div class="row gap-12">' +
-          '<div class="store-logo" style="width:46px;height:46px;border-radius:14px">' + esc(s.logo_text) + "</div>" +
+          '<span class="brand-mark" style="width:44px;height:44px">' +
+          S.logo({ id: "s" + i, accent: s.accent, accent2: s.ink || "#14181F", spin: false }) + "</span>" +
           "<div class='stack'><b class='title-md'>" + esc(s.name) + "</b>" +
           "<small class='text-dim mono'>" + esc(s.code) + "</small></div></div>" +
           '<span class="badge ' + (s.is_active ? "badge-ok" : "badge-danger") + '">' +
@@ -220,28 +224,38 @@
       });
       const sel = $("#bStore");
       sel.innerHTML = state.stores.map((s) => '<option value="' + s.id + '">' + esc(s.name) + "</option>").join("");
+      fillStoreSelects();
     } catch (e) { toast(e.message, "err"); }
   }
 
-  async function addBranch() {
+  function fillStoreSelects() {
+    const opts = state.stores.map((s) => '<option value="' + s.id + '">' + esc(s.name) + "</option>").join("");
+    const bStore = $("#bStore");
+    const npStore = $("#npStore");
+    if (bStore) { const keep = bStore.value; bStore.innerHTML = opts; bStore.value = keep; }
+    if (npStore) { const keep = npStore.value; npStore.innerHTML = opts; npStore.value = keep; }
+  }
+
+  function addBranch() {
     const err = $("#bErr");
     err.classList.add("hidden");
-    try {
-      await post("/api/admin/branches", {
-        store_id: $("#bStore").value,
-        name: $("#bName").value.trim(),
-        code: $("#bCode").value.trim().toUpperCase(),
-        address: $("#bAddr").value.trim(),
-        city: $("#bCity").value.trim(),
-        pincode: "",
-        phone: "",
-        gstin: $("#bGst").value.trim(),
-        counter_count: 1,
-      });
-      toast("Branch added", "ok");
-      $("#bName").value = ""; $("#bCode").value = ""; $("#bAddr").value = "";
-      loadStores();
-    } catch (e) { err.textContent = e.message; err.classList.remove("hidden"); }
+    post("/api/admin/branches", {
+      store_id: $("#bStore").value,
+      name: $("#bName").value.trim(),
+      code: $("#bCode").value.trim().toUpperCase(),
+      address: $("#bAddr").value.trim(),
+      city: $("#bCity").value.trim(),
+      pincode: "",
+      phone: "",
+      gstin: $("#bGst").value.trim(),
+      counter_count: 1,
+    })
+      .then(() => {
+        toast("Branch added", "ok");
+        $("#bName").value = ""; $("#bCode").value = ""; $("#bAddr").value = "";
+        loadStores();
+      })
+      .catch((e) => { err.textContent = e.message; err.classList.remove("hidden"); });
   }
 
   /* ------------------------------------------------------------- catalogue */
@@ -254,14 +268,17 @@
 
   function renderProducts() {
     const q = $("#pQ").value.trim().toLowerCase();
+    const sup = $("#npStore") ? "" : "";
+    void sup;
     const rows = state.products.filter((p) => !q || p.name.toLowerCase().includes(q) || p.barcode.includes(q));
     const table = S.clear($("#pTable"));
-    table.innerHTML = "<thead><tr><th>Product</th><th>Barcode</th><th>Category</th><th>GST</th><th class='num'>MRP</th><th>State</th></tr></thead>";
+    table.innerHTML = "<thead><tr><th>Product</th><th>Store</th><th>Barcode</th><th>Category</th><th>GST</th><th class='num'>MRP</th><th>State</th></tr></thead>";
     const body = el("tbody");
     rows.slice(0, 200).forEach((p) => {
       const tr = el("tr");
       tr.innerHTML =
         "<td><div class='stack'><b>" + esc(p.name) + "</b><small class='text-dim'>" + esc(p.brand) + "</small></div></td>" +
+        "<td class='text-sm'>" + esc(p.supermarket_name || "-") + "</td>" +
         "<td class='mono text-sm'>" + esc(p.barcode) + "</td>" +
         "<td class='text-sm'>" + esc(p.category) + "</td>" +
         "<td class='text-sm'>" + p.gst_percent + "%</td>" +
@@ -278,6 +295,7 @@
     err.classList.add("hidden");
     try {
       await post("/api/admin/products", {
+        supermarket_id: $("#npStore").value,
         barcode: $("#npBarcode").value.trim(),
         name: $("#npName").value.trim(),
         brand: $("#npBrand").value.trim(),
@@ -286,9 +304,10 @@
         gst_percent: Number($("#npGst").value || 0),
         unit: "pc",
         mrp_paise: Number($("#npMrp").value || 0),
+        image_hue: Number($("#npHue").value || 20),
         is_active: true,
       });
-      toast("Product added to the catalogue", "ok");
+      toast("Product added to the store catalogue", "ok");
       $("#npBarcode").value = ""; $("#npName").value = "";
       loadProducts();
     } catch (e) { err.textContent = e.message; err.classList.remove("hidden"); }

@@ -212,6 +212,67 @@
     return cls ? svg.replace("<svg ", '<svg class="' + cls + '" ') : svg;
   };
 
+  /* ---------------------------------------------------------------- logo */
+  /* "Lens": an aperture iris with a scan beam. Built at runtime so every
+     supermarket brand can wear its own colour. */
+  S.logo = function (opts) {
+    const o = opts || {};
+    const a = o.accent || "#FF5A1F";
+    const b = o.accent2 || "#0E8F8F";
+    const plate = o.plate || "#14181F";
+    const id = o.id || "lg" + Math.random().toString(36).slice(2, 8);
+    const cls = o.cls ? ' class="' + o.cls + '"' : "";
+    const spin = o.spin === false ? "" : ' style="transform-origin:50% 50%;animation:irisSpin 14s linear infinite"';
+    const beam = o.spin === false ? "" : ' style="animation:beamSweep 3.4s cubic-bezier(.16,1,.3,1) infinite"';
+
+    return (
+      '<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"' + cls + " aria-hidden=\"true\">" +
+      "<defs>" +
+      '<linearGradient id="' + id + 'a" x1="0" y1="0" x2="1" y2="1">' +
+      '<stop offset="0%" stop-color="' + a + '"/><stop offset="100%" stop-color="' + b + '"/></linearGradient>' +
+      '<linearGradient id="' + id + 'b" x1="0" y1="0" x2="0" y2="1">' +
+      '<stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#ffffff" stop-opacity=".82"/></linearGradient>' +
+      '<clipPath id="' + id + 'c"><rect x="2" y="2" width="60" height="60" rx="16"/></clipPath>' +
+      "</defs>" +
+      '<g clip-path="url(#' + id + 'c)">' +
+      '<rect x="2" y="2" width="60" height="60" rx="16" fill="' + plate + '"/>' +
+      '<circle cx="32" cy="32" r="27" fill="url(#' + id + 'a)" opacity=".16"/>' +
+      /* aperture iris: three arcs at different radii, rotated */
+      '<g transform="rotate(0 32 32)"' + spin + ">" +
+      '<circle cx="32" cy="32" r="20" stroke="url(#' + id + 'a)" stroke-width="3.4" ' +
+      'stroke-linecap="round" stroke-dasharray="30 86" opacity=".95"/>' +
+      '<circle cx="32" cy="32" r="20" stroke="' + a + '" stroke-width="3.4" ' +
+      'stroke-linecap="round" stroke-dasharray="26 100" transform="rotate(120 32 32)" opacity=".7"/>' +
+      '<circle cx="32" cy="32" r="20" stroke="' + b + '" stroke-width="3.4" ' +
+      'stroke-linecap="round" stroke-dasharray="26 100" transform="rotate(240 32 32)" opacity=".85"/>' +
+      "</g>" +
+      /* inner lens */
+      '<circle cx="32" cy="32" r="12.5" stroke="#ffffff" stroke-width="2.6" opacity=".92"/>' +
+      '<circle cx="32" cy="32" r="6.4" fill="url(#' + id + 'a)"/>' +
+      /* barcode bars inside the lens */
+      '<g stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" opacity=".95">' +
+      '<path d="M28 28.4v7.2"/><path d="M30.6 28.4v7.2"/><path d="M33.4 28.4v7.2"/><path d="M36 28.4v7.2"/>' +
+      "</g>" +
+      /* scan beam sweeping through the plate */
+      '<g' + beam + ">" +
+      '<rect x="-4" y="30.6" width="72" height="2.8" rx="1.4" fill="url(#' + id + 'b)"/>' +
+      '<rect x="-4" y="29.4" width="72" height="5.2" rx="2.6" fill="url(#' + id + 'a)" opacity=".22"/>' +
+      "</g>" +
+      "</g>" +
+      '<rect x="2.6" y="2.6" width="58.8" height="58.8" rx="15.4" stroke="rgba(255,255,255,.28)" stroke-width="1.2"/>' +
+      "</svg>"
+    );
+  };
+
+  S.brandVars = function (store) {
+    const accent = (store && store.accent) || "#FF5A1F";
+    const ink = (store && store.ink) || "#14181F";
+    const root = document.documentElement;
+    root.style.setProperty("--brand", accent);
+    root.style.setProperty("--brand-ink", "#ffffff");
+    root.style.setProperty("--brand-soft", accent + "1f");
+  };
+
   /* --------------------------------------------------------------- toasts */
   S.toast = function (message, kind, ms) {
     let host = S.$(".toasts");

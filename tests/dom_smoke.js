@@ -10,7 +10,10 @@ const logs = [];
 function vc() {
   const v = new VirtualConsole();
   v.on("jsdomError", (e) => errors.push("jsdomError: " + (e.stack || e.message)));
-  v.on("error", (...a) => errors.push("console.error: " + a.map(String).join(" ")));
+  v.on("error", (...a) =>
+    errors.push("console.error: " + a.map((x) => (x && x.stack ? x.stack : String(x))).join(" "))
+  );
+  v.on("warn", (...a) => logs.push("console.warn: " + a.map(String).join(" ")));
   return v;
 }
 
@@ -46,7 +49,12 @@ function stubFetch() {
     if (u.includes("/api/admin/stores")) return json(200, [{ id: "s1", name: "Scan2Go Mart", code: "S2G", logo_text: "S2G", is_active: true, branches: [{ id: "b1", name: "Central", code: "CEN", address: "x", city: "Mumbai", pincode: "400053", phone: "1", gstin: "g", counter_count: 1, is_active: true, store_id: "s1" }] }]);
     if (u.includes("/api/admin/products")) return json(200, [{ barcode: "8901234567890", name: "Amul Milk", brand: "Amul", category: "Dairy", hsn_code: "", gst_percent: 5, unit: "pc", mrp_paise: 2800, is_active: true }]);
     if (u.includes("/api/admin/offers")) return json(200, [{ id: "o1", name: "Dairy Saver", description: "", offer_type: "percent", branch_id: null, discount_percent: 5, discount_paise: 0, buy_qty: 0, get_qty: 0, combo_price_paise: 0, priority: 10, is_stackable: false, max_discount_paise: null, is_active: true, product_ids: ["p1"] }]);
-    if (u.includes("/api/stores")) return json(200, [{ id: "s1", name: "Scan2Go Mart", code: "S2G", logo_text: "S2G", is_active: true, branches: [{ id: "b1", name: "Central", code: "CEN", address: "Linking Road", city: "Mumbai", pincode: "400053", phone: "1", gstin: "g", counter_count: 1, is_active: true, store_id: "s1" }] }]);
+    if (u.includes("/api/stores")) return json(200, [
+      { id: "s1", name: "DMart", code: "DM", logo_text: "DM", tagline: "Everyday low price", accent: "#E23744", ink: "#8C1119", is_active: true, branches: [
+        { id: "b1", name: "DMart Andheri West", code: "DM-MUM-01", address: "Cross Road A, Lokhandwala", city: "Mumbai", pincode: "400053", phone: "1", gstin: "g", counter_count: 1, is_active: true, store_id: "s1" },
+        { id: "b2", name: "DMart Banashankari", code: "DM-BLR-01", address: "DC White Complex", city: "Bengaluru", pincode: "560070", phone: "2", gstin: "g", counter_count: 1, is_active: true, store_id: "s1" }] },
+      { id: "s2", name: "Big Bazaar", code: "BB", logo_text: "BB", tagline: "Shop more, pay less", accent: "#E4002B", ink: "#7A0018", is_active: true, branches: [
+        { id: "b3", name: "Big Bazaar Lalbagh", code: "BB-BLR-01", address: "Garuda Mall", city: "Bengaluru", pincode: "560004", phone: "3", gstin: "g", counter_count: 1, is_active: true, store_id: "s2" }] }]);
     if (u.includes("/api/cart/select-branch")) return json(200, cartFixture());
     if (u.includes("/api/cart/items/remove")) return json(200, cartFixture([]));
     if (u.includes("/api/cart/items/")) return json(200, cartFixture());
@@ -108,23 +116,52 @@ async function run(file) {
     catch (e) { errors.push(file + " injecting " + s + ": " + e.message); }
   });
 
-  await new Promise((r) => setTimeout(r, 900));
+  await new Promise((r) => setTimeout(r, 2800));
   const doc = dom.window.document;
 
   // exercise a few interactions on the customer app
   if (file === "index.html") {
+    const splash = doc.querySelector("#splash");
+    logs.push("index: splash present = " + !!splash);
     const login = doc.querySelector("#loginForm");
     if (login) {
       doc.querySelector("#loginId").value = "9000000003";
       doc.querySelector("#loginPw").value = "scan2go123";
       login.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true }));
-      await new Promise((r) => setTimeout(r, 400));
+      await new Promise((r) => setTimeout(r, 2600));
     }
-    const signupTab = doc.querySelector('.tab[data-tab="signup"]');
-    if (signupTab) signupTab.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
-    const signInTab = doc.querySelector('.tab[data-tab="login"]');
-    if (signInTab) signInTab.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
     logs.push("index: active view = " + (doc.querySelector(".view.active") || {}).id);
+    const brandCard = doc.querySelector(".brand-card");
+    logs.push("index: brand cards = " + doc.querySelectorAll(".brand-card").length);
+    if (brandCard) {
+      brandCard.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 700));
+      logs.push("index: after brand pick = " + (doc.querySelector(".view.active") || {}).id +
+        " locations=" + doc.querySelectorAll(".branch-row").length);
+      const br = doc.querySelector(".branch-row");
+      if (br) {
+        br.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 900));
+        const scanView = doc.querySelector("#view-scan");
+        logs.push("index: toasts after branch click = " +
+          JSON.stringify(Array.from(doc.querySelectorAll(".toast")).map((t) => t.textContent.trim())));
+        logs.push("index: scan view active = " + (scanView.classList.contains("active")) +
+          " cartLines=" + doc.querySelectorAll("#cartLines .line").length);
+        const modalBtn = doc.querySelector("#btnManual");
+        if (modalBtn) modalBtn.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 250));
+        logs.push("index: modal open = " + !doc.querySelector("#modalRoot").hidden);
+        const x = doc.querySelector("#modalX");
+        if (x) x.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 250));
+        logs.push("index: modal closed by X = " + doc.querySelector("#modalRoot").hidden);
+        const sx = doc.querySelector("#scanClose");
+        if (sx) sx.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 400));
+        logs.push("index: scanner X -> " + (doc.querySelector(".view.active") || {}).id);
+      }
+    }
+    logs.push("index: topbar visible = " + !doc.querySelector("#topbar").hidden);
   }
 
   if (file === "staff.html") {

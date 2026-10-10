@@ -144,8 +144,11 @@ def list_stores(db: DbSession):
     for store in rows:
         branches = db.scalars(select(Branch).where(Branch.store_id == store.id)).all()
         out.append(
-            StoreOut(
+StoreOut(
                 id=store.id,
+                tagline=store.tagline,
+                accent=store.accent,
+                ink=store.ink,
                 name=store.name,
                 code=store.code,
                 logo_text=store.logo_text,
@@ -160,10 +163,11 @@ def list_stores(db: DbSession):
 def create_store(payload: StoreCreate, db: DbSession):
     if db.scalars(select(Store).where(Store.code == payload.code)).first():
         raise Conflict("Store code already used.", code="code_taken")
-    store = Store(name=payload.name, code=payload.code, logo_text=payload.logo_text)
+    store = Store(**payload.model_dump())
     db.add(store)
     db.commit()
-    return StoreOut(id=store.id, name=store.name, code=store.code, logo_text=store.logo_text, is_active=True, branches=[])
+    return StoreOut(id=store.id, name=store.name, code=store.code, logo_text=store.logo_text,
+                    tagline=store.tagline, accent=store.accent, ink=store.ink, is_active=True, branches=[])
 
 
 @router.patch("/stores/{store_id}")
@@ -211,25 +215,41 @@ def update_branch(branch_id: str, payload: dict, db: DbSession):
 def list_products(
     db: DbSession,
     q: str = Query(default="", max_length=64),
-    limit: int = Query(default=200, ge=1, le=1000),
+    supermarket_id: str | None = None,
+    limit: int = Query(default=300, ge=1, le=1000),
 ):
-    stmt = select(Product).order_by(Product.name).limit(limit)
+    stmt = select(Product).join(Store, Product.supermarket_id == Store.id).order_by(Store.name, Product.name)
+    if supermarket_id:
+        stmt = stmt.where(Product.supermarket_id == supermarket_id)
     if q:
         like = f"%{q.lower()}%"
         stmt = stmt.where(or_(func.lower(Product.name).like(like), Product.barcode.like(q)))
     rows = db.scalars(stmt).all()
-    return [ProductOut(**ProductCreate(**p.__dict__).model_dump(), id=p.id) for p in rows]
+    names = {s.id: s.name for s in db.scalars(select(Store)).all()}
+    return [
+        ProductOut(
+            id=p.id, supermarket_id=p.supermarket_id, barcode=p.barcode, name=p.name, brand=p.brand,
+            category=p.category, hsn_code=p.hsn_code, gst_percent=p.gst_percent, unit=p.unit,
+            mrp_paise=p.mrp_paise, image_hue=p.image_hue, is_active=p.is_active,
+            supermarket_name=names.get(p.supermarket_id),
+        )
+        for p in rows
+    ]
 
 
 @router.post("/products", status_code=201)
 def create_product(payload: ProductCreate, db: DbSession):
-    existing = db.scalars(select(Product).where(Product.barcode == payload.barcode)).first()
-    if existing is not None:
+    store = db.get(Store, payload.supermarket_id) if payload.supermarket_id else None
+    if store is None:
+        raise NotFound("Pick the supermarket this product belongs to.", code="supermarket_missing")
+    if db.scalars(select(Product).where(Product.barcode == payload.barcode)).first():
         raise Conflict("Barcode already exists in the catalogue.", code="barcode_taken")
-    product = Product(**payload.model_dump())
+    data = payload.model_dump()
+    data.pop("supermarket_id", None)
+    product = Product(supermarket_id=store.id, **data)
     db.add(product)
     db.commit()
-    return {"ok": True, "product_id": product.id, "barcode": product.barcode}
+    return {"ok": True, "product_id": product.id, "barcode": product.barcode, "supermarket": store.name}
 
 
 @router.patch("/products/{product_id}")
@@ -243,23 +263,30 @@ def update_product(product_id: str, payload: ProductUpdate, db: DbSession):
     return {"ok": True}
 
 
-@router.post("/products/{product_id}/listing")
+@router.post("/products/{product_id}/list", status_code=201)
 def list_product_at_branch(product_id: str, payload: dict, db: DbSession):
-    branch_id = payload.get("branch_id")
-    price = int(payload.get("price_paise", 0))
-    branch = db.get(Branch, branch_id) if branch_id else None
+    """The supermarket dashboard stocks an item at one of its own branches."""
+    product = db.get(Product, product_id)
+    branch = db.get(Branch, payload.get("branch_id")) if payload.get("branch_id") else None
+    if product is None:
+        raise NotFound("Product not found.", code="product_missing")
     if branch is None:
         raise NotFound("Branch not found.", code="branch_missing")
+    if branch.store_id != product.supermarket_id:
+        raise Conflict("That branch belongs to another supermarket.", code="wrong_supermarket")
+    price = int(payload.get("price_paise", product.mrp_paise))
+    qty = int(payload.get("stock_qty", 0))
     bp = db.scalars(
-        select(BranchProduct).where(BranchProduct.branch_id == branch.id, BranchProduct.product_id == product_id)
+        select(BranchProduct).where(BranchProduct.branch_id == branch.id, BranchProduct.product_id == product.id)
     ).first()
     if bp is None:
-        bp = BranchProduct(branch_id=branch.id, product_id=product_id, price_paise=price, stock_qty=0)
+        bp = BranchProduct(branch_id=branch.id, product_id=product.id, price_paise=price, stock_qty=qty)
         db.add(bp)
     else:
         bp.price_paise = price
+        bp.stock_qty += qty
     db.commit()
-    return {"ok": True, "branch_id": branch.id, "price_paise": bp.price_paise}
+    return {"ok": True, "branch_id": branch.id, "price_paise": bp.price_paise, "stock_qty": bp.stock_qty}
 
 
 # ------------------------------------------------------------------ offers

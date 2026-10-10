@@ -69,24 +69,35 @@ check("health", st == 200 and data.get("status") == "ok", str(data.get("gateway"
 
 st, stores = req("/api/stores")
 check("stores", st == 200 and len(stores) >= 1, f"{len(stores) if isinstance(stores, list) else stores}")
-branch = stores[0]["branches"][0]
-check("two branches", len(stores[0]["branches"]) == 2, str(len(stores[0]["branches"])))
+check("8 supermarket brands", len(stores) == 8, str(len(stores)))
+check("brand colours present", all(s.get("accent") for s in stores), "")
+check("25 branches total", sum(len(s["branches"]) for s in stores) == 25,
+      str(sum(len(s["branches"]) for s in stores)))
 
 st, cust = req("/api/auth/login", "POST", {"identifier": "customer@scan2go.test", "password": PASSWORD})
 check("customer login", st == 200, str(cust)[:80])
 ct = cust["access_token"]
 
-st, cart = req("/api/cart/select-branch", "POST", {"branch_id": branch["id"]}, ct)
+branch = stores[0]["branches"][0]
+branch_id = branch["id"]
+
+
+def codes_at(cid, limit=4):
+    _, found = req(f"/api/products/search?branch_id={cid}&q=&limit={limit}", "GET", None, ct)
+    return [i["barcode"] for i in found.get("items", [])]
+
+
+st, cart = req("/api/cart/select-branch", "POST", {"branch_id": branch_id}, ct)
 check("select branch", st == 200, str(cart)[:80])
 
-codes = ["8901234567890", "8901725100087", "8901063093116", "8901491109871"]
+codes = codes_at(branch_id, 4)
 for c in codes:
     st, cart = req("/api/cart/items", "POST", {"barcode": c, "qty": 1}, ct)
     check("add " + c, st == 200)
-check("items added", cart["item_count"] == 4, str(cart["item_count"]))
+check("items added", cart["item_count"] == len(codes), str(cart["item_count"]))
 check("discount applied", cart["discount_total_paise"] > 0, str(cart["discount_total_paise"]))
 
-st, scan = req("/api/cart/scan", "POST", {"barcode": "8901058852578"}, ct)
+st, scan = req("/api/cart/scan", "POST", {"barcode": codes[0]}, ct)
 check("scan lookup", st == 200 and scan.get("name"), str(scan.get("name")))
 
 st, orders = req("/api/admin/overview", "GET", None, ct)
@@ -96,8 +107,6 @@ st, res = req("/api/checkout", "POST", {"payment_mode": "online", "idempotency_k
 check("online checkout", st == 200, str(res)[:120])
 order = res["order"]
 pay = res["payment"]
-
-st, qr = req(f"/api/orders/{order['order_id']}/exit-qr.png", "GET", None, ct) if False else (0, None)
 
 import hashlib
 import hmac
@@ -148,9 +157,9 @@ check("verification sweep runs", st == 200, str(sweep))
 st, users = req("/api/admin/users", "GET", None, at)
 check("admin users", st == 200, str(users.get("total")))
 st, offers = req("/api/admin/offers", "GET", None, at)
-check("admin offers", st == 200 and len(offers) == 5, str(len(offers) if isinstance(offers, list) else offers))
+check("admin offers", st == 200 and len(offers) >= 16, str(len(offers) if isinstance(offers, list) else offers))
 st, storesA = req("/api/admin/stores", "GET", None, at)
-check("admin stores", st == 200 and len(storesA) == 1)
+check("admin stores", st == 200 and len(storesA) == 8, str(len(storesA) if isinstance(storesA, list) else storesA))
 st, mv = req("/api/staff/movements", "GET", None, stt)
 check("staff movements", st == 200, str(st))
 

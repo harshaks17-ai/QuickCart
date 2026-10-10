@@ -4,23 +4,21 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Scan2Go &middot; Store Console</title>
-<meta name="theme-color" content="#05020c" />
+<meta name="theme-color" content="#FBF9F6" />
 <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" />
 <link rel="stylesheet" href="/css/theme.css" />
 <link rel="stylesheet" href="/css/dash.css" />
 </head>
 <body>
-<div class="aurora" id="aurora" aria-hidden="true">
-  <span class="b1"></span><span class="b2"></span><span class="b3"></span><span class="b4"></span>
-</div>
-<div class="grain" aria-hidden="true"></div>
+<div class="paper-grain" aria-hidden="true"></div>
+
 
 <!-- ================================================================ gate -->
 <div id="gate" class="gate-shell">
   <div class="gate">
     <div class="gate-logo">
-      <div class="prism" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="brand-mark" id="dashMark"></div>
       <div class="center-text">
         <h1 class="title-lg">Store Console</h1>
         <p class="text-dim text-sm">Scan2Go branch operations</p>
@@ -58,7 +56,7 @@
 <div class="dash" id="app" hidden>
   <aside class="side">
     <div class="side-brand">
-      <div class="prism" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="brand-mark" id="sideMark"></div>
       <div class="stack">
         <span class="brand-name">Scan2Go</span>
         <span class="brand-sub">store console</span>

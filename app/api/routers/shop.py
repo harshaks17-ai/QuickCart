@@ -93,7 +93,14 @@ def branch_detail(branch_id: str, db: DbSession):
 def offers_for_branch(branch_id: str = Query(...), db: DbSession = None):
     specs = load_offers_for_branch(db, branch_id)
     return [
-        OfferChip(id=s.id, name=s.name, offer_type=s.offer_type.value, detail=describe_offer(s)) for s in specs
+        OfferChip(
+            id=s.id,
+            name=s.name,
+            offer_type=s.offer_type.value,
+            detail=describe_offer(s),
+            product_ids=sorted(s.product_ids),
+        )
+        for s in specs
     ]
 
 

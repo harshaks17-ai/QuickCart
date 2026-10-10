@@ -11,15 +11,21 @@ from app.models.enums import StockReason
 
 
 class Store(Base, TimestampMixin):
+    """A supermarket brand. One operator owns many of them."""
+
     __tablename__ = "stores"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     code: Mapped[str] = mapped_column(String(24), unique=True, index=True, nullable=False)
     logo_text: Mapped[str] = mapped_column(String(4), nullable=False, default="S2G")
+    tagline: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    accent: Mapped[str] = mapped_column(String(9), nullable=False, default="#FF5A1F")
+    ink: Mapped[str] = mapped_column(String(9), nullable=False, default="#14181F")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     branches = relationship("Branch", back_populates="store", cascade="all, delete-orphan")
+    products = relationship("Product", back_populates="supermarket", cascade="all, delete-orphan")
 
 
 class Branch(Base, TimestampMixin):
@@ -46,6 +52,9 @@ class Product(Base, TimestampMixin):
     __tablename__ = "products"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    supermarket_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("stores.id", ondelete="CASCADE"), index=True
+    )
     barcode: Mapped[str] = mapped_column(String(32), unique=True, index=True, nullable=False)
     name: Mapped[str] = mapped_column(String(180), nullable=False)
     brand: Mapped[str] = mapped_column(String(80), nullable=False, default="")
@@ -54,8 +63,10 @@ class Product(Base, TimestampMixin):
     gst_percent: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
     unit: Mapped[str] = mapped_column(String(16), nullable=False, default="pc")
     mrp_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    image_hue: Mapped[int] = mapped_column(Integer, nullable=False, default=265)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
+    supermarket = relationship("Store", back_populates="products")
     branch_products = relationship("BranchProduct", back_populates="product", cascade="all, delete-orphan")
 
 

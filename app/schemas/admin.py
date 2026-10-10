@@ -70,6 +70,7 @@ class BranchCreate(CamelBase):
 
 
 class ProductCreate(CamelBase):
+    supermarket_id: str | None = Field(default=None, max_length=64)
     barcode: str = Field(min_length=8, max_length=32, pattern="^[0-9A-Za-z\-]+$")
     name: str = Field(min_length=2, max_length=180)
     brand: str = Field(default="", max_length=80)
@@ -78,11 +79,22 @@ class ProductCreate(CamelBase):
     gst_percent: int = Field(default=5, ge=0, le=28)
     unit: str = Field(default="pc", max_length=16)
     mrp_paise: int = Field(default=0, ge=0, le=10_000_000)
+    image_hue: int = Field(default=20, ge=0, le=360)
     is_active: bool = True
 
 
 class ProductOut(ProductCreate):
     id: str
+    supermarket_name: str | None = None
+
+
+class StoreCreate(CamelBase):
+    name: str = Field(min_length=2, max_length=120)
+    code: str = Field(min_length=2, max_length=24, pattern="^[A-Za-z0-9_\-]+$")
+    logo_text: str = Field(default="S2G", min_length=1, max_length=4)
+    tagline: str = Field(default="", max_length=120)
+    accent: str = Field(default="#FF5A1F", max_length=9)
+    ink: str = Field(default="#14181F", max_length=9)
 
 
 class ProductUpdate(CamelBase):

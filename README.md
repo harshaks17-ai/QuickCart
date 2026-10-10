@@ -4,7 +4,8 @@ Queue-free self-checkout for large single-operator retail chains. The customer s
 their own basket on the phone, pays by UPI, card or cash, gets a digital bill with a
 signed single-use exit pass, and walks out. No paper, no queue.
 
-Dark violet 3D interface, installable as a PWA on Android and iPhone.
+A light, high-contrast interface with its own aperture-lens logo, installable as a PWA on
+Android and iPhone.
 
 ---
 
@@ -94,7 +95,7 @@ app/
                    payments, exit_tokens, stock_movements, audit, webhook_events
   services/        pricing (offers + GST), cart, checkout, payments, billing, exits,
                    verify_worker (background payment verification)
-  seed.py          1 store, 2 branches, 29 real EAN-13 products, 5 offers, 3 accounts
+  seed.py          8 supermarket brands, 25 branches, 184 EAN-13 products, 17 offers
 web/               PWA: index/staff/admin html, css, js, icons, vendor, sw, manifest
 alembic/           migrations
 scripts/           init_env, make_icons, make_barcode_sheet
