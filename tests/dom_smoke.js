@@ -3,7 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const { JSDOM, VirtualConsole } = require("jsdom");
 
-const WEB = process.argv[2] || "H:/scan2go/web";
+const WEB = process.argv[2] || path.resolve(__dirname, "..", "web");
 const errors = [];
 const logs = [];
 

@@ -28,14 +28,32 @@
     }
   }
 
+  /* Each role has its own home. Sending a store or admin account to the customer
+     app looked like a failed login: that app rejects them and shows the sign-in
+     screen again. */
+  const HOME = {
+    store: "/staff.html",
+    admin: "/admin.html",
+    customer: "/",
+  };
+
+  function homeFor(user) {
+    const role = (user && user.role) || "customer";
+    return HOME[role] || HOME.customer;
+  }
+
   function done(tokens) {
     session.save(tokens);
     toast("Signed in", "ok");
-    location.href = "/";
+    // replace, not assign: leaving a sign-in page in the history stack means the
+    // phone's back button walks out of the console and into the customer app
+    location.replace(homeFor(tokens.user));
   }
 
   function guard() {
-    if (session.access && session.user && session.user.role === "customer") location.href = "/";
+    if (!session.access || !session.user) return;
+    const home = homeFor(session.user);
+    if (location.pathname !== home) location.href = home;
   }
 
   /* --------------------------------------------------------------- shared */

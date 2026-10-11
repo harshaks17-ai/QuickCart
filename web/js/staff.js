@@ -126,7 +126,26 @@
     $("#whoBranch").textContent = (user.branch_name || "No branch") + (user.store_name ? " / " + user.store_name : "");
     go("overview");
     startCam();
+    trapBack();
   }
+
+  /* The console is a single screen, so the phone's back gesture must not walk
+     out into the customer app or land on a stale half-signed-in page. Swallow
+     it while the console is open; the nav links are the way out. */
+  function trapBack() {
+    try {
+      history.replaceState({ qcConsole: true }, "", location.pathname);
+      history.pushState({ qcConsole: true }, "", location.pathname);
+    } catch (e) { /* history unavailable */ }
+  }
+
+  window.addEventListener("popstate", (e) => {
+    if (!$("#app") || $("#app").hidden) return;
+    if (!(e.state && e.state.qcConsole)) {
+      // pushed back past our sentinel entry: put it back so back stays inert
+      try { history.pushState({ qcConsole: true }, "", location.pathname); } catch (err) {}
+    }
+  });
 
   async function logout() {
     try { await post("/api/auth/logout", { refresh_token: session.refresh }); } catch (e) {}

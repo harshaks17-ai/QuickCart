@@ -43,7 +43,8 @@ def main() -> int:
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
-        seed(db)
+        # the app ships with an empty catalogue; this walkthrough needs barcodes
+        seed(db, with_products=True)
 
     failures: list[str] = []
 

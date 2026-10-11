@@ -35,7 +35,8 @@ def prepared_db():
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
-        seed(db)
+        # the app ships with an empty catalogue; the suite needs barcodes
+        seed(db, with_products=True)
     yield
     Base.metadata.drop_all(bind=engine)
 

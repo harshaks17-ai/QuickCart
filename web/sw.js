@@ -1,5 +1,7 @@
-/* QuickCart service worker: app shell offline, API always network-first. */
-const VERSION = "s2g-v1";
+/* QuickCart service worker: app shell offline, everything network-first.
+   A stale shell is worse than a brief wait: a cached stylesheet keeps the old
+   layout on screen after a deploy, which reads as "the fix did not work". */
+const VERSION = "s2g-v2";
 const SHELL = [
   "/", "/index.html", "/login.html", "/login-password.html", "/signup.html", "/staff.html", "/admin.html", "/barcodes.html",
   "/css/theme.css", "/css/app.css", "/css/dash.css",
@@ -45,21 +47,15 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  event.respondWith(
-    caches.match(req).then((hit) => {
-      if (hit) {
-        fetch(req).then((res) => {
-          if (res && res.ok) caches.open(VERSION).then((c) => c.put(req, res));
-        }).catch(() => {});
-        return hit;
-      }
-      return fetch(req).then((res) => {
+event.respondWith(
+    fetch(req)
+      .then((res) => {
         if (res && res.ok) {
           const copy = res.clone();
           caches.open(VERSION).then((c) => c.put(req, copy));
         }
         return res;
-      });
-    })
+      })
+      .catch(() => caches.match(req).then((hit) => hit || caches.match("/index.html")))
   );
 });

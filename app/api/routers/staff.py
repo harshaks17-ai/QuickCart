@@ -208,7 +208,7 @@ def top_sellers(
     rows = db.execute(
         select(OrderItem, Product)
         .join(Order, OrderItem.order_id == Order.id)
-        .join(Product, OrderItem.product_id == Product.id)
+        .outerjoin(Product, OrderItem.product_id == Product.id)
         .where(
             Order.branch_id == branch.id,
             Order.status.in_([OrderStatus.PAID, OrderStatus.COMPLETED]),
@@ -219,9 +219,17 @@ def top_sellers(
 
     agg: dict[str, dict] = {}
     for item, product in rows:
+        # the catalogue may have been cleared; the line keeps its own snapshot
+        key = product.id if product is not None else (item.product_id or item.barcode)
         row = agg.setdefault(
-            product.id,
-            {"name": product.name, "barcode": product.barcode, "units": 0, "revenue": 0, "disc": 0},
+            key,
+            {
+                "name": product.name if product is not None else item.name,
+                "barcode": product.barcode if product is not None else item.barcode,
+                "units": 0,
+                "revenue": 0,
+                "disc": 0,
+            },
         )
         row["units"] += item.qty
         row["revenue"] += item.total_paise

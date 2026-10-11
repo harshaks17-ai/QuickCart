@@ -371,8 +371,9 @@ def global_sales(db: DbSession, days: int = Query(default=30, ge=1, le=365)):
         agg: dict[str, dict] = {}
         for order in orders:
             for item in order.items:
+                # key on the barcode when the catalogue row is gone
                 row = agg.setdefault(
-                    item.product_id,
+                    item.product_id or f"bc:{item.barcode}",
                     {"name": item.name, "barcode": item.barcode, "units": 0, "revenue": 0, "disc": 0},
                 )
                 row["units"] += item.qty
