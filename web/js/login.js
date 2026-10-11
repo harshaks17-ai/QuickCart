@@ -50,11 +50,12 @@
     location.replace(homeFor(tokens.user));
   }
 
-  function guard() {
-    if (!session.access || !session.user) return;
-    const home = homeFor(session.user);
-    if (location.pathname !== home) location.href = home;
-  }
+  /* The shared sign-in pages deliberately do NOT bounce an already-signed-in
+     user away. Sending them to their old home made switching role impossible:
+     a customer session opened /login-password.html and was immediately thrown
+     back to the customer app, so a staff or admin password could never be
+     typed. Signing in simply replaces the session and routes by the new role. */
+  function guard() { /* intentionally a no-op */ }
 
   /* --------------------------------------------------------------- shared */
   async function loadMethods() {

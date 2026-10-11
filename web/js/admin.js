@@ -50,7 +50,13 @@
     });
 
     if (session.access) {
-      try { enter(await get("/api/auth/me")); } catch (e) { session.clear(); }
+      try {
+        const me = await get("/api/auth/me");
+        // only an admin token may open this console; a store or customer token
+        // would render a screen whose every call is rejected
+        if (me && me.role === "admin") enter(me);
+        else session.clear();
+      } catch (e) { session.clear(); }
     }
   }
 

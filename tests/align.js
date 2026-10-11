@@ -35,13 +35,35 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(1200);
   }
   await page.waitForSelector("#view-scan.active", { timeout: 25000 });
-  await sleep(4000);
+  // the scanner may restart once to match the stream's true aspect, so poll for
+  // a live video instead of sampling on a fixed sleep
+  const live = async () => page.evaluate(() => {
+    const v = document.querySelector("#camMount video");
+    return !!(v && v.videoWidth > 0 && !v.paused);
+  });
+  let ok = false;
+  for (let i = 0; i < 30 && !ok; i++) { await sleep(500); ok = await live(); }
+  if (!ok) {
+    // the app already retries on a visibility cycle; nudge it once, then re-poll
+    await page.evaluate(() => {
+      const v = document.querySelector("#camMount video");
+      if (v) return;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    for (let i = 0; i < 20 && !ok; i++) { await sleep(500); ok = await live(); }
+  }
+  await sleep(300);
 
   const m = await page.evaluate(() => {
     const frame = document.querySelector("#scanFrame");
     const ret = document.querySelector(".reticle");
     const video = document.querySelector("#camMount video");
-    if (!frame || !ret || !video) return { err: "missing nodes" };
+    if (!frame || !ret || !video) return {
+      err: "missing nodes",
+      have: { frame: !!frame, reticle: !!ret, video: !!video },
+      status: (document.querySelector("#scanStatus") || {}).textContent.trim().slice(0, 40),
+      mountKids: Array.from((document.querySelector("#camMount") || {}).children || []).map((c) => c.tagName).join(","),
+    };
     const f = frame.getBoundingClientRect();
     const r = ret.getBoundingClientRect();
     return {

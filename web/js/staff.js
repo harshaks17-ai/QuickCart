@@ -55,7 +55,11 @@
     if (session.access) {
       try {
         const me = await get("/api/auth/me");
-        enter(me);
+        // only a store account may sit in this console; anything else means the
+        // token belongs to another role, so drop it and show the gate rather
+        // than rendering a console that cannot call a single staff endpoint
+        if (me && me.role === "store") enter(me);
+        else session.clear();
       } catch (e) { session.clear(); }
     }
   }

@@ -498,9 +498,12 @@ body { overflow-x: hidden; }
   box-shadow: 0 26px 60px -26px rgba(0, 0, 0, .9), 0 0 0 6px rgba(255, 255, 255, .05);
 }
 
-/* The camera element is created by html5-qrcode inside #camMount. Let it fill
-   the window and cover-crop, exactly once, with no competing rules. */
-.cam-mount { position: absolute; inset: 0; z-index: 2; overflow: hidden; }
+/* The camera element is created by html5-qrcode inside #camMount. The mount is
+   sized in JS to the stream's own aspect ratio and letterboxed inside the 4:3
+   frame, because the scanner maps its scan box onto the stream with a plain
+   stretch of this element's box. Those two only agree when the box aspect
+   equals the stream aspect, which is what keeps the reticle on the live zone. */
+.cam-mount { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 2; overflow: hidden; }
 .cam-mount video,
 .cam-mount img,
 .cam-mount > div {
@@ -1014,6 +1017,3 @@ body { overflow-x: hidden; }
 }
 .sc-cta svg { width: 15px; height: 15px; transition: transform .4s var(--ease-spring); }
 .store-card:hover .sc-cta svg { transform: translateX(3px); }
-
-/* the top bar already carries the back arrow on every screen */
-.is-dup-back { display: none !important; }

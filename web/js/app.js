@@ -17,6 +17,7 @@
     scanner: null,
     cameraOn: false,
     facing: "environment",
+    streamAspect: 0,
     lastCode: "",
     lastScanAt: 0,
     pendingOrder: null,
@@ -74,10 +75,11 @@
       show(prev, true);
       return;
     }
-    // at the root of the app: send them somewhere useful, never out
+    // Root of the picker: there is nothing behind it, so stay put. Sending the
+    // user to Profile from here read as "the back button is broken".
+    if (state.view === "cities") return;
     if (state.view === "scan") { show("branches"); return; }
-    if (state.view === "cities") { show("profile"); return; }
-    show(session.branch ? "branches" : "cities");
+    show(session.branch ? "scan" : "cities");
   }
 
   let viewHistory = [];
@@ -121,7 +123,15 @@
 
     state.view = name;
     $("#topbar").hidden = !isSignedIn();
+    syncBackButton();
     stopTimers();
+  }
+
+  /* The back arrow is only shown when it actually leads somewhere. A back
+     button at the root of the picker is a trap, not a control. */
+  function syncBackButton() {
+    const btn = $("#btnBackTop");
+    if (btn) btn.hidden = viewHistory.length === 0;
   }
 
   /* The top bar always describes where you are right now. */
@@ -182,7 +192,6 @@
     wireAuth();
     wireCities();
     wireStores();
-    wireBranches();
     wireScan();
     wireCheckout();
     wireBill();
@@ -212,9 +221,8 @@
 
   function icons() {
     const simple = {
-      "#btnBackTop": "arrowLeft", "#ciBack": "arrowLeft", "#btnOrders": "history", "#brBack": "arrowLeft",
-      "#stBack": "arrowLeft", "#coBack": "arrowLeft", "#orBack": "arrowLeft",
-      "#pfBack": "arrowLeft", "#modalX": "x", "#btnPay": "shield",
+      "#btnBackTop": "arrowLeft", "#btnOrders": "history",
+      "#modalX": "x", "#btnPay": "shield",
       "#citySearchIcon": "search", "#storeSearchIcon": "search",
       "#citySearchClear": "x",
       "#pfOrdersIc": "receipt", "#pfStoreIc": "pin", "#pfHelpIc": "info", "#pfOutIc": "logout",
@@ -232,7 +240,6 @@
       ? '<span class="av-text">' + esc(initials(user.full_name || user.email || user.phone)) + "</span>"
       : icon("user");
 
-    $("#btnStartScan").innerHTML = icon("scan") + "<span>Start scanning</span>";
     $("#btnFlip").innerHTML = icon("camera") + "<span>Flip</span>";
     $("#btnManual").innerHTML = icon("keyboard") + "<span>Type code</span>";
     $("#btnCheckout").innerHTML = icon("bolt") + "<span>Checkout</span>";
@@ -467,14 +474,8 @@ function onSignedIn(user, silent) {
 
   function wireNav() {
     $("#btnBackTop").addEventListener("click", goBack);
-    $("#ciBack").addEventListener("click", goBack);
     $("#btnProfile").addEventListener("click", () => show("profile"));
     $("#btnOrders").addEventListener("click", () => show("orders"));
-    $("#orBack").addEventListener("click", goBack);
-    $("#coBack").addEventListener("click", goBack);
-    $("#stBack").addEventListener("click", goBack);
-    $("#brBack").addEventListener("click", goBack);
-    $("#pfBack").addEventListener("click", goBack);
     $("#coChangeBranch").addEventListener("click", () => { forgetLocation(); show("cities"); });
     $("#btnCancelPay").addEventListener("click", goBack);
     $("#btnBillOrders").addEventListener("click", () => show("orders"));
@@ -616,7 +617,6 @@ function onSignedIn(user, silent) {
 
   /* ============================================================== stores */
   function wireStores() {
-    $("#stBack").addEventListener("click", () => show("cities"));
     $("#storeSearch").addEventListener("input", (e) => {
       const q = e.target.value.trim().toLowerCase();
       $$("#storeList .store-row").forEach((row) => {
@@ -686,14 +686,6 @@ function onSignedIn(user, silent) {
   }
 
   /* ============================================================ branches */
-  function wireBranches() {
-    $("#brBack").addEventListener("click", () => show("cities"));
-    $("#btnStartScan").addEventListener("click", () => {
-      const first = $$("#branchList .branch-row")[0];
-      if (first) first.click();
-    });
-  }
-
   function renderBranchView() {
     const store = state.store;
     if (!store) return;
@@ -738,7 +730,6 @@ const tills = (b.counter_count || 1);
         store: state.store ? state.store.name : "",
         storeId: state.store ? state.store.id : null,
       };
-      markLive();
       setBar(state.store ? state.store.name : "QuickCart", branch.name);
       renderCart();
       toast("Shopping at " + branch.name, "ok");
@@ -748,50 +739,76 @@ const tills = (b.counter_count || 1);
     }
   }
 
-  /* The chosen location is a lasting preference: it is stored in localStorage,
-     so the picker is shown once. "Change city or store" in Profile, or signing
-     out, clears it. */
-  function markLive() {
-    try { sessionStorage.setItem("s2g.live", "1"); } catch (e) {}
-  }
-
-  function clearLive() {
-    try { sessionStorage.removeItem("s2g.live"); } catch (e) {}
-  }
-
+  /* The chosen location is a lasting preference: it lives in localStorage, so
+     the picker is shown once. Profile -> "Change city or store", or signing
+     out, is what clears it. */
   function forgetLocation() {
     session.branch = null;
-    clearLive();
   }
 
+  /* Resume the saved location without asking again.
+     Only a location that has genuinely disappeared is forgotten. A dropped
+     connection, a 5xx or an expired token must NOT erase the preference: the
+     phone is often offline for a second at exactly this moment, and wiping the
+     choice then is what makes the app look like it never saved anything. */
   async function restoreLocation() {
     const saved = session.branch;
     if (!saved || !saved.id) return false;
+
+    let stores;
     try {
-      const stores = await get("/api/stores");
-      for (const store of stores) {
-        const found = (store.branches || []).find((b) => b.id === saved.id);
-        if (!found) continue;
-        state.store = store;
-        state.branch = found;
-        state.city = { name: found.city };
-        S.brandVars(store);
-        setBar(store.name, found.name);
-        // the basket may have been converted to an order last session
-        try {
-          state.cart = await get("/api/cart");
-        } catch (e) {
-          state.cart = await post("/api/cart/select-branch", { branch_id: found.id });
-        }
-        renderCart();
-        show("scan");
-        return true;
-      }
+      stores = await get("/api/stores");
     } catch (e) {
-      /* fall through to the city picker */
+      // could not check: keep the preference and go straight to the scanner,
+      // which will recover on its own once the connection is back
+      return resumeOffline(saved);
     }
-    forgetLocation();
-    return false;
+
+    let found = null;
+    let owner = null;
+    for (const store of stores || []) {
+      const hit = (store.branches || []).find((b) => b.id === saved.id);
+      if (hit) { found = hit; owner = store; break; }
+    }
+
+    // the branch was removed from the catalogue: that is a real change, so the
+    // old preference is worthless and the picker should run again
+    if (!found) {
+      forgetLocation();
+      return false;
+    }
+
+    state.store = owner;
+    state.branch = found;
+    state.city = { name: found.city };
+    S.brandVars(owner);
+    setBar(owner.name, found.name);
+
+    // the basket may have been converted to an order last session; a failure
+    // here is not a reason to throw away the location
+    try {
+      state.cart = await get("/api/cart");
+    } catch (e) {
+      try {
+        state.cart = await post("/api/cart/select-branch", { branch_id: found.id });
+      } catch (e2) { state.cart = null; }
+    }
+    renderCart();
+    show("scan");
+    return true;
+  }
+
+  function resumeOffline(saved) {
+    state.branch = {
+      id: saved.id, name: saved.name, city: saved.city,
+      address: "", pincode: "", code: "", is_active: true, counter_count: 1,
+    };
+    state.store = saved.store ? { id: saved.storeId, name: saved.store, accent: "#FF5A1F" } : null;
+    state.city = { name: saved.city };
+    setBar(saved.store || "QuickCart", saved.name);
+    renderCart();
+    show("scan");
+    return true;
   }
 
   /* ============================================================== scanner */
@@ -804,16 +821,65 @@ const tills = (b.counter_count || 1);
     $("#btnManual").addEventListener("click", openManualEntry);
   }
 
-  /* html5-qrcode drives its own video element. We hide its shaded overlay and
-     draw our own reticle at exactly the same coordinates, so what the scanner
-     sees and what the customer sees are the same rectangle. */
-  function qrboxSize() {
+  /* html5-qrcode drives its own video element. It maps its scan box onto the
+     stream with a plain stretch of that element's box, while our reticle is
+     drawn over the frame. Those two rectangles only describe the same piece of
+     the stream when the element's box has the stream's own aspect ratio, so the
+     mount is letterboxed inside the 4:3 frame to match whatever the device
+     actually opened. Real phones hand back 16:9 even when 4:3 is asked for. */
+
+  /* The live camera viewport inside the frame: the mount box at the stream's
+     aspect, centred. */
+  function cameraBox() {
     const frame = $("#scanFrame");
-    const w = frame ? frame.clientWidth : Math.min(420, window.innerWidth - 28);
-    const h = frame ? frame.clientHeight : w * 0.75;
-    const boxW = Math.max(180, Math.round(w * 0.82));
-    const boxH = Math.max(110, Math.round(boxW * 0.62));
-    return { w: Math.min(boxW, w - 24), h: Math.min(boxH, h - 40), top: (h - Math.min(boxH, h - 40)) / 2 };
+    const fw = frame ? frame.clientWidth : 0;
+    const fh = frame ? frame.clientHeight : 0;
+    const sa = state.streamAspect || 4 / 3;
+    let w = fw;
+    let h = fw / sa;
+    if (h > fh) { h = fh; w = fh * sa; }
+    return { fw: fw, fh: fh, w: Math.round(w), h: Math.round(h), left: Math.round((fw - w) / 2), top: Math.round((fh - h) / 2) };
+  }
+
+  /* Size and place the mount so its box has the stream's aspect. Without this
+     the video is cover-cropped to 4:3 while the scanner samples a stretched
+     copy of the full stream, and the two drift apart on any 16:9 device. */
+  function fitCameraToStream(mount, vp) {
+    mount.style.left = vp.left + "px";
+    mount.style.top = vp.top + "px";
+    mount.style.width = vp.w + "px";
+    mount.style.height = vp.h + "px";
+  }
+
+  /* The scan box, in mount coordinates. */
+  function qrboxSize() {
+    const vp = cameraBox();
+    const boxW = Math.max(160, Math.round(vp.w * 0.8));
+    const boxH = Math.max(100, Math.round(boxW * 0.62));
+    const w = Math.min(boxW, vp.w - 20);
+    const h = Math.min(boxH, vp.h - 30);
+    return { w: w, h: h, top: Math.round((vp.h - h) / 2), left: Math.round((vp.w - w) / 2) };
+  }
+
+  /* The reticle is drawn inside the frame, so its top must include the mount's
+     own offset within that frame. */
+  function paintReticle(box, mount) {
+    const frame = $("#scanFrame");
+    if (!frame) return;
+    const vp = cameraBox();
+    frame.style.setProperty("--qr-w", box.w + "px");
+    frame.style.setProperty("--qr-h", box.h + "px");
+    frame.style.setProperty("--qr-top", (vp.top + box.top) + "px");
+    // html5-qrcode draws its own highlight; hide it so only our reticle shows
+    mount.style.setProperty("--hide-overlay", "1");
+    frame.classList.add("aligned");
+  }
+
+  /* The shade sits over the mount, so it uses mount-local coordinates. */
+  function alignScannerVideo(mount, box) {
+    mount.style.setProperty("--qr-top", box.top + "px");
+    mount.style.setProperty("--qr-h", box.h + "px");
+    mount.style.setProperty("--qr-w", box.w + "px");
   }
 
   /* Keep the reticle locked to the frame whatever its size becomes. */
@@ -826,6 +892,7 @@ const tills = (b.counter_count || 1);
     if (frameObserver) frameObserver.disconnect();
     const repaint = () => {
       if (!frame.clientWidth || !frame.clientHeight) return;
+      fitCameraToStream(mount, cameraBox());
       const box = qrboxSize();
       paintReticle(box, mount);
       if (state.cameraOn) alignScannerVideo(mount, box);
@@ -844,9 +911,6 @@ const tills = (b.counter_count || 1);
     const frame = $("#scanFrame");
     if (!mount || !frame) return;
 
-    const box = qrboxSize();
-    paintReticle(box, mount);
-
     // the container must have a real size before the scanner starts
     if (!frame.clientWidth || !frame.clientHeight) {
       setTimeout(startCamera, 120);
@@ -864,65 +928,116 @@ const tills = (b.counter_count || 1);
     // "exact" makes the browser reject the request outright when a device
     // cannot promise that facing mode, which kills the camera on plenty of
     // phones. Ask for it as a preference, then take whatever is offered.
-    //
-    // The stream is requested at the frame's own aspect (4:3) on purpose. The
-    // scanner maps the qrbox onto the stream with a plain stretch, while the
-    // video is shown cover-cropped; those two agree only when the aspects
-    // match, which is what keeps the drawn corners exactly on the live zone.
-    const camConfig = {
-      fps: 10, disableFlip: true, aspectRatio: 4 / 3,
-      qrbox: { width: box.w, height: box.h },
+    const constraints = { facingMode: state.facing === "user" ? "user" : "environment" };
+
+    const box = qrboxSize();
+    fitCameraToStream(mount, cameraBox());
+    paintReticle(box, mount);
+
+    try {
+      state.scanner = new Html5Qrcode("camMount", { verbose: false });
+      await state.scanner.start(constraints, camConfig(box), onScanSuccess, () => {});
+    } catch (firstErr) {
+      // a device that refuses the preferred facing mode still often has a usable
+      // camera, so drop the preference and try again before giving up
+      if (!/NotAllowed|Permission/i.test(String(firstErr && (firstErr.name || firstErr.message) || ""))) {
+        try { state.scanner.clear(); } catch (e) { /* nothing mounted yet */ }
+        try {
+          state.scanner = new Html5Qrcode("camMount", { verbose: false });
+          await state.scanner.start({ video: true }, camConfig(box), onScanSuccess, () => {});
+        } catch (retryErr) {
+          return reportCameraError(retryErr);
+        }
+      } else {
+        return reportCameraError(firstErr);
+      }
+    }
+
+    state.cameraOn = true;
+    alignScannerVideo(mount, box);
+    scanStatus("Point at a product barcode");
+    await correctStreamAspect(mount);
+  }
+
+  function camConfig(box) {
+    return { fps: 10, disableFlip: true, qrbox: { width: box.w, height: box.h } };
+  }
+
+  /* The device decides the real stream size; asking for 4:3 is only a hint.
+     Once the video is live, measure it and, if it is not the aspect we laid the
+     mount out for, restart once against the true aspect. Without this the
+     scanner samples a stretched slice of the stream while the reticle marks a
+     cover-cropped one, and on a 16:9 phone the two are nowhere near each other. */
+  async function correctStreamAspect(mount) {
+    const video = mount.querySelector("video");
+    if (!video) return;
+
+    const measure = () => {
+      const w = video.videoWidth;
+      const h = video.videoHeight;
+      return w && h ? w / h : 0;
     };
+
+    let sa = measure();
+    if (!sa && video.readyState < 1) {
+      await new Promise((resolve) => {
+        const done = () => { video.removeEventListener("loadedmetadata", done); resolve(); };
+        video.addEventListener("loadedmetadata", done);
+        setTimeout(done, 1500);
+      });
+      sa = measure();
+    }
+    if (!sa) return;
+
+    // a rounding-level difference is not worth a visible restart
+    if (Math.abs(sa - (state.streamAspect || 4 / 3)) < 0.02) {
+      state.streamAspect = sa;
+      return;
+    }
+
+    state.streamAspect = sa;
+    // the old scanner must be fully torn down before a new one claims the
+    // same mount, or the replacement starts on a container still being cleared
+    await stopCamera();
+    fitCameraToStream(mount, cameraBox());
+    const box = qrboxSize();
+    paintReticle(box, mount);
 
     try {
       state.scanner = new Html5Qrcode("camMount", { verbose: false });
       await state.scanner.start(
         { facingMode: state.facing === "user" ? "user" : "environment" },
-        camConfig,
+        camConfig(box),
         onScanSuccess,
         () => {}
       );
       state.cameraOn = true;
       alignScannerVideo(mount, box);
       scanStatus("Point at a product barcode");
-    } catch (firstErr) {
-      // a device that refuses the preferred facing mode still often has a usable
-      // camera, so drop the preference and try again before giving up
-      if (!/NotAllowed|Permission/i.test(String(firstErr && (firstErr.name || firstErr.message) || ""))) {
-        try {
-          state.scanner.clear();
-        } catch (e) { /* nothing mounted yet */ }
-        try {
-          state.scanner = new Html5Qrcode("camMount", { verbose: false });
-          await state.scanner.start({ video: true }, camConfig, onScanSuccess, () => {});
-          state.cameraOn = true;
-          alignScannerVideo(mount, box);
-          scanStatus("Point at a product barcode");
-          return;
-        } catch (retryErr) {
-          firstErr = retryErr;
-        }
-      }
-
-      state.cameraOn = false;
-      const why = String((firstErr && (firstErr.name || firstErr.message)) || "");
-      if (/NotAllowed|Permission/i.test(why)) {
-        scanStatus("Camera blocked. Allow it in your browser settings.", "err");
-        toast("Camera permission was blocked. Allow camera for this site and retry.", "err", 5200);
-      } else if (/NotFound|NotReadable/i.test(why)) {
-        scanStatus("No camera found on this device.", "err");
-        toast("No camera on this device. Use Type code instead.", "info", 4200);
-      } else if (/Overconstrained/i.test(why)) {
-        scanStatus("This camera cannot be used for scanning.", "err");
-        toast("This device's camera cannot be opened. Use Type code instead.", "info", 4200);
-      } else if (/secure|Insecure|https/i.test(why)) {
-        scanStatus("Camera needs https. Open the secure link.", "err");
-        toast("The camera only works over https.", "err", 5000);
-      } else {
-        scanStatus("Camera unavailable. Tap Type code instead.", "err");
-      }
-      console.warn("[scan2go] camera start failed:", firstErr);
+    } catch (e) {
+      reportCameraError(e);
     }
+  }
+
+  function reportCameraError(err) {
+    state.cameraOn = false;
+    const why = String((err && (err.name || err.message)) || "");
+    if (/NotAllowed|Permission/i.test(why)) {
+      scanStatus("Camera blocked. Allow it in your browser settings.", "err");
+      toast("Camera permission was blocked. Allow camera for this site and retry.", "err", 5200);
+    } else if (/NotFound|NotReadable/i.test(why)) {
+      scanStatus("No camera found on this device.", "err");
+      toast("No camera on this device. Use Type code instead.", "info", 4200);
+    } else if (/Overconstrained/i.test(why)) {
+      scanStatus("This camera cannot be used for scanning.", "err");
+      toast("This device's camera cannot be opened. Use Type code instead.", "info", 4200);
+    } else if (/secure|Insecure|https/i.test(why)) {
+      scanStatus("Camera needs https. Open the secure link.", "err");
+      toast("The camera only works over https.", "err", 5000);
+    } else {
+      scanStatus("Camera unavailable. Tap Type code instead.", "err");
+    }
+    console.warn("[scan2go] camera start failed:", err);
   }
 
   /* Re-try the camera after a permission change or a background/foreground cycle. */
@@ -932,43 +1047,20 @@ const tills = (b.counter_count || 1);
     }
   });
 
-  function paintReticle(box, mount) {
-    const frame = $("#scanFrame");
-    if (!frame) return;
-    frame.style.setProperty("--qr-w", box.w + "px");
-    frame.style.setProperty("--qr-h", box.h + "px");
-    frame.style.setProperty("--qr-top", box.top + "px");
-    // html5-qrcode draws its own highlight; hide it so only our reticle shows
-    mount.style.setProperty("--hide-overlay", "1");
-    frame.classList.add("aligned");
-  }
-
-  function alignScannerVideo(mount, box) {
-    const frame = $("#scanFrame");
-    const h = frame ? frame.clientHeight : 400;
-    mount.style.setProperty("--qr-top", box.top + "px");
-    mount.style.setProperty("--qr-h", box.h + "px");
-    mount.style.setProperty("--qr-w", box.w + "px");
-    mount.style.setProperty("--frame-h", h + "px");
-  }
-
   function stopCamera() {
-    if (state.scanner) {
-      const s = state.scanner;
-      state.scanner = null;
-      // html5-qrcode throws synchronously when the scanner never started
-      try {
-        const p = s.stop();
-        if (p && typeof p.catch === "function") {
-          p.catch(() => {})
-            .then(() => { try { s.clear(); } catch (e) {} })
-            .catch(() => {});
-        }
-      } catch (e) {
-        try { s.clear(); } catch (e2) {}
-      }
-    }
     state.cameraOn = false;
+    const s = state.scanner;
+    state.scanner = null;
+    if (!s) return Promise.resolve();
+    // html5-qrcode throws synchronously when the scanner never started, and
+    // stop() is async. Callers that immediately build a replacement scanner on
+    // the same mount must await this, or the new scanner starts on a container
+    // that is still being torn down.
+    return Promise.resolve()
+      .then(() => s.stop())
+      .catch(() => {})
+      .then(() => { try { s.clear(); } catch (e) { /* already gone */ } })
+      .catch(() => {});
   }
 
   window.addEventListener("resize", () => {
@@ -1339,7 +1431,7 @@ const tills = (b.counter_count || 1);
 
     $("#passOrder").textContent = o.order_no || "-";
     $("#billNo").textContent = (o.bill && o.bill.bill_no) || "Issued after payment";
-    $("#billSub").textContent = rupee(o.subtotal_paise);
+    $("#billMrp").textContent = rupee(o.subtotal_paise);
     $("#billDisc").textContent = "- " + rupee(o.discount_total_paise);
     $("#billDiscRow").hidden = o.discount_total_paise <= 0;
     $("#billTotal").textContent = rupee(o.total_paise);
@@ -1440,7 +1532,6 @@ const tills = (b.counter_count || 1);
 
   /* =============================================================== profile */
   function wireProfile() {
-    $("#pfBack").addEventListener("click", () => show(session.branch ? "scan" : "cities"));
     $("#pfOrders").addEventListener("click", () => show("orders"));
     $("#pfChangeStore").addEventListener("click", () => {
     // an explicit change must clear the saved choice, otherwise the next launch

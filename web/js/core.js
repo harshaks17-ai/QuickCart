@@ -454,11 +454,55 @@
   };
 
   /* ------------------------------------------------------------------ pwa */
+  /* A stale service worker is worse than no service worker: it pins an old
+     build to the phone and every later fix silently fails to arrive. Two
+     things stop that dead:
+       - updateViaCache:"none" forces the browser to re-download sw.js itself
+         instead of trusting whatever the HTTP cache holds;
+       - we ask for an update on every load and whenever the tab comes back,
+         so a deploy reaches an already-open page within one foregrounding.
+     A waiting worker is activated immediately and the page reloads once, so
+     the user never sees a half-updated shell. */
   S.registerSW = function () {
     if (!("serviceWorker" in navigator)) return;
     if (location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") return;
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
+
+    let reloading = false;
+    // Only reload when a *new* worker takes over an already-controlled page,
+    // i.e. an update. On a first-ever visit there is no controller yet, and
+    // clients.claim() would otherwise fire this and blank-reload the page the
+    // moment it finished loading.
+    if (navigator.serviceWorker.controller) {
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (reloading) return;
+        reloading = true;
+        location.reload();
+      });
+    }
+
+    function apply(reg) {
+      if (!reg) return;
+      if (reg.waiting) reg.waiting.postMessage({ type: "activate" });
+      reg.addEventListener("updatefound", () => {
+        const next = reg.installing;
+        if (!next) return;
+        next.addEventListener("statechange", () => {
+          if (next.state === "installed" && navigator.serviceWorker.controller) {
+            next.postMessage({ type: "activate" });
+          }
+        });
+      });
+    }
+
+    function check() {
+      navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" })
+        .then(apply)
+        .catch(() => {});
+    }
+
+    window.addEventListener("load", check);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") check();
     });
   };
 

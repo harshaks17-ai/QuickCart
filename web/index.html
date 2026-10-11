@@ -144,7 +144,6 @@
   <main class="view" id="view-cities">
     <div class="wrap stack gap-18 page-pad">
       <div class="row gap-12 enter">
-        <button class="icon-btn is-dup-back" id="ciBack" type="button" aria-label="Go back"></button>
         <div class="stack grow" style="min-width:0">
           <h2 class="title-lg">Which city are you in?</h2>
           <p class="text-dim text-sm">We will show every QuickCart store near you.</p>
@@ -166,7 +165,6 @@
   <main class="view" id="view-stores">
     <div class="wrap stack gap-18 page-pad">
       <div class="row gap-12 enter">
-        <button class="icon-btn is-dup-back" id="stBack" type="button" aria-label="Back"></button>
         <div class="stack grow" style="min-width:0">
           <h2 class="title-md truncate" id="stTitle">Stores in your city</h2>
         </div>
@@ -185,12 +183,10 @@
   <main class="view" id="view-branches">
     <div class="wrap stack gap-18 page-pad">
       <div class="row gap-12 enter">
-        <button class="icon-btn is-dup-back" id="brBack" type="button" aria-label="Back"></button>
         <div class="store-hero card card-pad" id="brHero"></div>
       </div>
-      <p class="text-dim text-sm enter-2">Pick the location you are standing in.</p>
+      <p class="text-dim text-sm enter-2">Pick the location you are standing in. Scanning starts as soon as you choose.</p>
       <div id="branchList" class="stack gap-12"></div>
-      <button class="btn btn-primary btn-block btn-lg enter-3" id="btnStartScan" type="button"></button>
     </div>
   </main>
 
@@ -255,7 +251,6 @@
   <main class="view" id="view-checkout">
     <div class="wrap-tight stack gap-16 page-pad">
       <div class="row gap-12 enter">
-        <button class="icon-btn is-dup-back" id="coBack" type="button" aria-label="Back"></button>
         <div class="stack grow" style="min-width:0"><h2 class="title-md">Review and pay</h2>
         </div>
       </div>
@@ -350,7 +345,7 @@
         <div class="divider"></div>
         <div class="gst-table" id="billGst"></div>
         <div class="grand">
-          <div class="row between"><span class="text-dim">MRP</span><span class="mono tnum" id="billSub">₹0.00</span></div>
+          <div class="row between"><span class="text-dim">MRP</span><span class="mono tnum" id="billMrp">₹0.00</span></div>
           <div class="row between" id="billDiscRow"><span class="signal">Discount</span><span class="mono tnum signal" id="billDisc">-₹0.00</span></div>
           <div class="row between total-row"><span>Total paid</span><span class="mono tnum" id="billTotal">₹0.00</span></div>
         </div>
@@ -367,7 +362,6 @@
   <main class="view" id="view-orders">
     <div class="wrap stack gap-16 page-pad">
       <div class="row gap-12 enter">
-        <button class="icon-btn is-dup-back" id="orBack" type="button" aria-label="Back"></button>
         <div class="stack"><span class="label">History</span><h2 class="title-md">My orders</h2></div>
       </div>
       <div id="ordersList" class="stack gap-12"></div>
@@ -378,7 +372,6 @@
   <main class="view" id="view-profile">
     <div class="wrap-tight stack gap-16 page-pad">
       <div class="row gap-12 enter">
-        <button class="icon-btn is-dup-back" id="pfBack" type="button" aria-label="Back"></button>
         <div class="stack"><span class="label">Account</span><h2 class="title-md">My profile</h2></div>
       </div>
 

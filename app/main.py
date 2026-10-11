@@ -82,7 +82,30 @@ async def security_headers(request: Request, call_next):
         response.headers.setdefault(
             "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
         )
+    apply_static_cache_policy(request, response)
     return response
+
+
+# The browser must never decide on its own how long a front-end asset is good
+# for. Without an explicit Cache-Control, StaticFiles only sends Last-Modified
+# and the browser invents a heuristic freshness lifetime from it, which is how a
+# phone ends up pinned to a build that was deleted days ago.
+ASSET_SUFFIXES = (".js", ".css", ".svg", ".png", ".jpg", ".webp", ".woff2", ".webmanifest", ".ico")
+
+
+def apply_static_cache_policy(request: Request, response) -> None:
+    path = request.url.path
+    if path == "/sw.js":
+        # The service worker is the one file that must always be re-fetched, or
+        # an old worker keeps serving an old app forever.
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        return
+    if path.endswith(".html") or path == "/" or path.endswith(ASSET_SUFFIXES):
+        # Always revalidate, but let a 304 keep the payload off the wire.
+        response.headers.setdefault(
+            "Cache-Control", "no-cache, must-revalidate, max-age=0"
+        )
 
 
 app.include_router(api_router)

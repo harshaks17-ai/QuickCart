@@ -15,8 +15,15 @@ async function loginAsConsole(page, email) {
     document.querySelector("#pwId").value = v.email;
     document.querySelector("#pwPw").value = v.pw;
     document.querySelector("#pwGo").click();
-  }, { email, pw: PW });
-  await sleep(2600);
+  }, { email, pw: PW }).catch(() => { /* navigated away mid-submit */ });
+  // the console replaces the sign-in page, so wait for the redirect instead of
+  // guessing; otherwise the next evaluate can run against a dead context
+  await page.waitForFunction(
+    () => location.pathname !== "/login-password.html",
+    { timeout: 25000 }
+  ).catch(() => {});
+  await page.waitForSelector("#app", { timeout: 20000 }).catch(() => {});
+  await sleep(800);
   return page.evaluate(() => ({
     path: location.pathname,
     appOpen: document.querySelector("#app") ? !document.querySelector("#app").hidden : null,
@@ -33,7 +40,12 @@ async function loginAsConsole(page, email) {
     const page = await browser.newPage();
     await page.setViewport({ width: 393, height: 873, isMobile: true, hasTouch: true });
     await loginAsConsole(page, email);
-    const before = await page.evaluate(() => ({ path: location.pathname, open: !document.querySelector("#app").hidden }));
+    const before = await page.evaluate(() => ({
+      path: location.pathname,
+      // #app only exists on the console pages; guard it so a failed sign-in
+      // reports cleanly instead of throwing inside evaluate
+      open: document.querySelector("#app") ? !document.querySelector("#app").hidden : false,
+    }));
     console.log(`  ${name}: signed in -> ${before.path} consoleOpen=${before.open}`);
     if (!before.open) problems.push(name + " did not open after sign-in");
 

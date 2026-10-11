@@ -11,6 +11,10 @@ async function run(browser, label, args) {
   await ctx.overridePermissions(BASE, ["camera"]);
   const errs = [];
   page.on("pageerror", (e) => errs.push(String(e && e.message)));
+  // app.js reports every camera failure through console.warn; capture it so a
+  // dead camera shows the real DOMException instead of a generic status string
+  const camWarns = [];
+  page.on("console", (m) => { if (/scan2go|camera/i.test(m.text())) camWarns.push(m.text()); });
   await page.goto(BASE + "/", { waitUntil: "networkidle2" });
 
   const tok = await page.evaluate(async (base, pw) => {
@@ -48,7 +52,9 @@ async function run(browser, label, args) {
   await step("#cityGrid .city-card", "a city card");
   await step("#storeList .store-row", "a store card");
   await step("#branchList .branch-row", "a branch row");
-  await sleep(3500);
+  // the scanner may restart once to match the stream's true aspect, so give it
+  // longer than a plain start before sampling
+  await sleep(7000);
 
   const res = await page.evaluate(() => {
     const mount = document.querySelector("#camMount");
@@ -76,6 +82,7 @@ async function run(browser, label, args) {
     "status=" + res.status.slice(0, 34)
   );
   if (errs.length) console.log("   errors:", errs.slice(0, 2).join(" | "));
+  if (camWarns.length) console.log("   camera:", camWarns.slice(0, 3).join(" | "));
   await page.close();
   return res;
 }

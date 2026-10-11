@@ -12,23 +12,30 @@ async function attempt(browser, label, startPath, fill) {
   await page.goto(BASE + startPath, { waitUntil: "networkidle2" });
   await sleep(1200);
 
+  // Fill and submit in one evaluate. Splitting this across three evaluate calls
+  // is fragile: a successful sign-in navigates away, which destroys the page's
+  // execution context and makes the next evaluate throw.
   await page.evaluate((v) => {
-    const el = document.querySelector(v.id);
-    if (el) {
-      el.value = v.value;
-      el.dispatchEvent(new Event("input", { bubbles: true }));
+    const id = document.querySelector(v.id);
+    const pw = document.querySelector(v.pw);
+    const go = document.querySelector(v.go);
+    if (id) {
+      id.value = v.value;
+      id.dispatchEvent(new Event("input", { bubbles: true }));
     }
-  }, { id: fill.id, value: fill.value });
-  await page.evaluate((v) => {
-    const el = document.querySelector(v.pw);
-    if (el) el.value = v.value;
-  }, { pw: fill.pw, value: PW });
+    if (pw) pw.value = v.pwValue;
+    if (go) go.click();
+  }, { id: fill.id, pw: fill.pw, go: fill.go, value: fill.value, pwValue: PW }).catch(() => {});
 
-  await page.evaluate((sel) => {
-    const n = document.querySelector(sel);
-    if (n) n.click();
-  }, fill.go);
-  await sleep(2600);
+  // Wait for whichever happens first: the redirect away from the sign-in page,
+  // or the error message the page shows when the credentials are refused.
+  await page.waitForFunction(
+    (p) => location.pathname !== p ||
+      !!(document.querySelector("#gErr, #authErr, #pwErr") || {}).textContent,
+    { timeout: 25000 },
+    startPath
+  ).catch(() => {});
+  await sleep(900);
 
   const state = await page.evaluate(() => ({
     url: location.pathname + location.search,
@@ -36,7 +43,7 @@ async function attempt(browser, label, startPath, fill) {
     gateHidden: document.querySelector("#gate") ? document.querySelector("#gate").hidden : null,
     appHidden: document.querySelector("#app") ? document.querySelector("#app").hidden : null,
     err: (document.querySelector("#gErr, #authErr, #pwErr") || {}).textContent || "",
-  }));
+  })).catch(() => ({ url: "?", role: null, gateHidden: null, appHidden: null, err: "context lost" }));
   console.log(
     label.padEnd(34),
     "->", state.url.padEnd(22),
