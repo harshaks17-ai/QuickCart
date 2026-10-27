@@ -446,15 +446,13 @@
 body { overflow-x: hidden; }
 
 .half { position: relative; overflow: hidden; }
+/* The camera pane is the entire half of the screen. The flip / type-code pills
+   float over the video instead of taking their own row, so nothing steals
+   height from the live zone. */
 .scanner-half {
   flex: 0 0 50%;
   height: 50%;
-  display: grid;
-  grid-template-rows: 1fr auto;
-  /* the single column must equal the pane; an implicit auto column would size
-     to max-content and push the camera off the right edge of the screen */
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: center;
+  position: relative;
   overflow: hidden;
   background: linear-gradient(180deg, #10151C, #06090D);
   perspective: 1100px;
@@ -471,23 +469,26 @@ body { overflow-x: hidden; }
   z-index: 2;
 }
 
-/* Compact, left-aligned camera: on a phone the pane reads better with the
-   viewfinder hugging the left edge, centred vertically in its half. */
+/* The scanner takes the full half-screen: the pane is 100% wide and 100% high,
+   with the stream letterboxed inside to match the reticle. */
 .scan-frame {
   position: relative;
-  width: min(300px, calc(100% - 40px), calc(100vw - 40px));
-  min-width: 0;
-  max-width: 100%;
-  aspect-ratio: 4 / 3;
-  max-height: 100%;
-  justify-self: start;
-  align-self: center;
-  margin: 0 0 0 16px;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border-radius: 0;
   transform-style: preserve-3d;
 }
 
 @media (min-width: 900px) {
-  .scan-frame { width: min(380px, calc(100% - 48px)); margin: 0 0 0 24px; }
+  .scan-frame {
+    width: min(560px, 78%);
+    height: auto;
+    aspect-ratio: 4 / 3;
+    align-self: center;
+    justify-self: center;
+    margin: auto;
+  }
 }
 .scan-window {
   position: absolute; inset: 0;
@@ -600,7 +601,7 @@ body { overflow-x: hidden; }
 }
 
 .scan-status {
-  position: absolute; z-index: 6; left: 50%; bottom: 9%;
+  position: absolute; z-index: 6; left: 50%; bottom: calc(64px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   display: flex; align-items: center; gap: 8px;
   padding: 8px 14px; border-radius: 15px;
@@ -617,8 +618,8 @@ body { overflow-x: hidden; }
 @keyframes ringPulse { 70% { box-shadow: 0 0 0 10px rgba(20, 176, 168, 0); } 100% { box-shadow: 0 0 0 0 rgba(20, 176, 168, 0); } }
 
 .scan-x {
-  /* sits half outside the frame like a badge, so it never covers the zone */
-  position: absolute; z-index: 7; top: -13px; right: -7px;
+  /* the pane is edge to edge, so the badge stays inside the top-right corner */
+  position: absolute; z-index: 7; top: 10px; right: 10px;
   width: 34px; height: 34px;
   display: grid; place-items: center;
   border-radius: 50%;
@@ -633,7 +634,18 @@ body { overflow-x: hidden; }
 .scan-x:hover { background: rgba(224, 62, 92, .85); transform: rotate(90deg); }
 .scan-x:active { transform: rotate(90deg) scale(.9); }
 
-.scan-tools { display: flex; gap: 8px; justify-content: center; padding: 10px 0 12px; }
+/* The pills float over the live pane at the bottom; they must not take any
+   layout height away from the camera. */
+.scan-tools {
+  position: absolute;
+  left: 0; right: 0;
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  z-index: 8;
+  display: flex; gap: 8px; justify-content: center;
+  padding: 0 12px;
+  pointer-events: none;
+}
+.scan-pill { pointer-events: auto; }
 .scan-pill {
   display: inline-flex; align-items: center; gap: 7px;
   padding: 9px 15px; border-radius: var(--r-pill);
@@ -877,7 +889,12 @@ body { overflow-x: hidden; }
 /* ------------------------------------------------------------- responsive */
 @media (min-width: 900px) {
   .scan-view.active { display: grid; grid-template-columns: 1fr 440px; height: auto; min-height: 100dvh; }
-  .scanner-half { height: auto; min-height: 100dvh; }
+  .scanner-half {
+    height: auto;
+    min-height: 100dvh;
+    display: grid;
+    place-items: center;
+  }
   .cart-half { height: auto; min-height: 100dvh; border-top: 0; border-left: 1px solid var(--line); }
   .scan-frame { width: min(560px, 78%); }
   .topbar { padding: 14px 0; }

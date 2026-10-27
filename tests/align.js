@@ -56,19 +56,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const m = await page.evaluate(() => {
     const frame = document.querySelector("#scanFrame");
+    const mount = document.querySelector("#camMount");
     const ret = document.querySelector(".reticle");
     const video = document.querySelector("#camMount video");
-    if (!frame || !ret || !video) return {
+    if (!frame || !mount || !ret || !video) return {
       err: "missing nodes",
-      have: { frame: !!frame, reticle: !!ret, video: !!video },
+      have: { frame: !!frame, mount: !!mount, reticle: !!ret, video: !!video },
       status: (document.querySelector("#scanStatus") || {}).textContent.trim().slice(0, 40),
       mountKids: Array.from((document.querySelector("#camMount") || {}).children || []).map((c) => c.tagName).join(","),
     };
     const f = frame.getBoundingClientRect();
+    const e = mount.getBoundingClientRect();
     const r = ret.getBoundingClientRect();
     return {
+      // F: the visible pane; E: the element box the library stretches across
       frame: { w: f.width, h: f.height },
-      reticle: { x: r.x - f.x, y: r.y - f.y, w: r.width, h: r.height },
+      element: { w: e.width, h: e.height, x: e.x - f.x, y: e.y - f.y },
+      reticle: { x: r.x - e.x, y: r.y - e.y, w: r.width, h: r.height },
       stream: { w: video.videoWidth, h: video.videoHeight },
       cssVars: {
         qrW: getComputedStyle(frame).getPropertyValue("--qr-w"),
@@ -83,21 +87,22 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   console.log(JSON.stringify(m, null, 1));
 
   if (!m.err) {
-    const { frame: F, reticle: R, stream: S } = m;
-    // what the library samples: element rect mapped by plain stretch
+    const { element: E, reticle: R, stream: S } = m;
+    // what the library samples: the reticle rect mapped across the element box
+    // by plain stretch (this is exactly how html5-qrcode maps its qrbox)
     const lib = {
-      x0: R.x * (S.w / F.w), x1: (R.x + R.w) * (S.w / F.w),
-      y0: R.y * (S.h / F.h), y1: (R.y + R.h) * (S.h / F.h),
+      x0: R.x * (S.w / E.w), x1: (R.x + R.w) * (S.w / E.w),
+      y0: R.y * (S.h / E.h), y1: (R.y + R.h) * (S.h / E.h),
     };
-    // what the customer actually sees: cover map, stream scaled by
-    // k = max(F.w/S.w, F.h/S.h), centred, then cropped to the frame
-    const k = Math.max(F.w / S.w, F.h / S.h);
+    // what the customer actually sees inside that same element: the stream is
+    // drawn object-fit:cover, scaled by k = max(E.w/S.w, E.h/S.h) and centred
+    const k = Math.max(E.w / S.w, E.h / S.h);
     const vis = {
-      x0: (R.x - F.w / 2) / k + S.w / 2, x1: (R.x + R.w - F.w / 2) / k + S.w / 2,
-      y0: (R.y - F.h / 2) / k + S.h / 2, y1: (R.y + R.h - F.h / 2) / k + S.h / 2,
+      x0: (R.x - E.w / 2) / k + S.w / 2, x1: (R.x + R.w - E.w / 2) / k + S.w / 2,
+      y0: (R.y - E.h / 2) / k + S.h / 2, y1: (R.y + R.h - E.h / 2) / k + S.h / 2,
     };
     const d = (a, b) => Math.abs(a - b);
-    console.log("\nstream " + S.w + "x" + S.h + " | frame " + F.w.toFixed(0) + "x" + F.h.toFixed(0) + " | cover k=" + k.toFixed(4));
+    console.log("\nstream " + S.w + "x" + S.h + " | element " + E.w.toFixed(0) + "x" + E.h.toFixed(0) + " at frame y=" + E.y.toFixed(0) + " | cover k=" + k.toFixed(4));
     console.log("left  edge off by " + d(lib.x0, vis.x0).toFixed(1) + " stream px");
     console.log("right edge off by " + d(lib.x1, vis.x1).toFixed(1) + " stream px");
     console.log("top   edge off by " + d(lib.y0, vis.y0).toFixed(1) + " stream px");
