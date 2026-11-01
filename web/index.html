@@ -152,6 +152,16 @@
   <!-- ========================================================= cities -->
   <main class="view" id="view-cities">
     <div class="wrap stack gap-18 page-pad">
+      <button class="resume-card hidden" id="resumeCard" type="button">
+        <span class="rc-pin" aria-hidden="true"></span>
+        <span class="rc-meta">
+          <small class="label" id="resumeKicker">Continue</small>
+          <b id="resumeBranch">-</b>
+          <span class="text-dim text-sm" id="resumeStore"></span>
+        </span>
+        <span class="rc-go" aria-hidden="true"></span>
+      </button>
+
       <div class="row gap-12 enter">
         <div class="stack grow" style="min-width:0">
           <h2 class="title-lg">Which city are you in?</h2>
@@ -205,9 +215,7 @@
       <div class="scan-frame" id="scanFrame">
         <div class="scan-window" id="scanWindow">
           <div id="camMount" class="cam-mount"></div>
-          <div class="scan-vignette" aria-hidden="true"></div>
           <div class="scan-beam" aria-hidden="true"></div>
-          <div class="floor-grid" aria-hidden="true"></div>
           <div class="reticle" aria-hidden="true">
             <span class="c tl"></span><span class="c tr"></span><span class="c bl"></span><span class="c br"></span>
             <span class="bar"></span>

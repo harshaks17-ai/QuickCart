@@ -5,7 +5,7 @@ from fastapi import APIRouter, Request
 from app.core.config import settings
 from app.core.deps import CurrentUser, DbSession, client_ip
 from app.core.errors import Unauthorized
-from app.core.ratelimit import RateLimiter
+from app.core.ratelimit import FailGuard, RateLimiter
 from app.models.order import AuditLog
 from app.schemas.auth import (
     LoginRequest,
@@ -26,6 +26,9 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 _limiter = RateLimiter(settings.rate_limit_auth_per_minute, 60)
 _otp_limiter = RateLimiter(5, 300)
+# password guessing is per-account, not per-ip: lock the identifier itself
+_login_guard = FailGuard(settings.login_lockout_attempts, settings.login_lockout_window_seconds)
+_otp_guard = FailGuard(8, 900)
 
 
 def _audit(db, request: Request, action: str, actor_id, target, detail=None) -> None:
@@ -75,7 +78,15 @@ def signup(payload: SignupRequest, request: Request, db: DbSession):
 @router.post("/login", response_model=TokenResponse)
 def login(payload: LoginRequest, request: Request, db: DbSession):
     _limiter.check(f"login:{client_ip(request)}")
-    user = auth_service.authenticate(db, payload.identifier, payload.password)
+    key = (payload.identifier or "").strip().lower()
+    _login_guard.check(f"login:{key}")
+    try:
+        user = auth_service.authenticate(db, payload.identifier, payload.password)
+    except Exception:
+        # only wrong passwords reach here: count them against the identifier
+        _login_guard.fail(f"login:{key}")
+        raise
+    _login_guard.reset(f"login:{key}")
     _audit(db, request, "auth.login", user.id, user.role.value)
     tokens = auth_service.issue_tokens(db, user, request.headers.get("user-agent"))
     db.commit()
@@ -95,7 +106,15 @@ def otp_request(payload: OtpRequestIn, request: Request, db: DbSession):
 @router.post("/otp/verify", response_model=TokenResponse)
 def otp_verify(payload: OtpVerifyIn, request: Request, db: DbSession):
     _otp_limiter.check(f"otpv:{payload.phone}")
-    user = identity_service.verify_otp(db, payload.phone, payload.code)
+    key = f"otpv:{payload.phone}"
+    _otp_guard.check(key)
+    try:
+        user = identity_service.verify_otp(db, payload.phone, payload.code)
+    except Exception:
+        # wrong codes count against the number, capping code brute-force
+        _otp_guard.fail(key)
+        raise
+    _otp_guard.reset(key)
     _audit(db, request, "auth.otp_login", user.id, payload.phone)
     tokens = auth_service.issue_tokens(db, user, request.headers.get("user-agent"))
     db.commit()

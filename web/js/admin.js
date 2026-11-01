@@ -29,6 +29,8 @@
     $("#gPw").addEventListener("keydown", (e) => { if (e.key === "Enter") login(); });
     $$(".gate-user").forEach((g) => g.addEventListener("click", () => { $("#gId").value = g.dataset.fill; $("#gPw").focus(); }));
     S.wirePasswordToggles();
+    $("#btnOutM").innerHTML = icon("logout");
+    $("#btnOutM").addEventListener("click", logout);
     $("#btnOut").addEventListener("click", logout);
     $("#btnRefresh").addEventListener("click", () => renderPanel(state.panel));
     $("#uQ").addEventListener("input", debounce(renderUsers, 250));
@@ -115,6 +117,9 @@
     $("#gate").hidden = true;
     $("#app").hidden = false;
     $("#whoName").textContent = user.full_name || user.phone;
+    $("#acctName").textContent = user.full_name || user.phone || "Admin";
+    $("#acctRole").textContent = "Administrator";
+    $("#acctAv").textContent = ((user.full_name || user.phone || "?").trim()[0] || "?").toUpperCase();
     go("overview");
     trapBack();
   }

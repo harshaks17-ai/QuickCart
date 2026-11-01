@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     payment_verify_interval_seconds: int = 20
     payment_verify_max_attempts: int = 30
     rate_limit_auth_per_minute: int = 10
+    login_lockout_attempts: int = 5
+    login_lockout_window_seconds: int = 600
     seed_on_startup: bool = True
 
     razorpay_key_id: str = ""

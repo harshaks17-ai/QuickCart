@@ -165,17 +165,44 @@ async function main() {
     const saved = await page.evaluate(() => !!JSON.parse(localStorage.getItem("s2g.branch") || "null"));
     ok("picking a branch stores the preference", saved, "stored=" + saved);
 
-    // full restart, the way closing and reopening the app does
+    // full restart, the way closing and reopening the app does: the picker
+    // dashboard opens first, the saved branch is a one-tap Continue card
     await page.goto(BASE + "/", { waitUntil: "networkidle2" });
-    await page.waitForSelector(".view.active", { timeout: 25000 });
+    await page.waitForSelector("#view-cities.active", { timeout: 25000 });
+    // the card validates the saved branch against the catalogue after the
+    // splash, so wait for it to appear instead of sampling eagerly
+    const cardUp = page.waitForFunction(
+      () => { const n = document.getElementById("resumeCard"); return n && !n.classList.contains("hidden"); },
+      { timeout: 15000 }
+    ).catch(() => false);
     const reopened = await activeView(page);
-    ok("reopen resumes at the scanner, not the city list", reopened === "view-scan", "view=" + reopened);
+    ok("reopen lands on the picker, not inside last store", reopened === "view-cities", "view=" + reopened);
+    await cardUp;
 
-    // a plain refresh must behave the same
+    const card = await page.evaluate(() => {
+      const n = document.getElementById("resumeCard");
+      return n ? { shown: !n.classList.contains("hidden"), branch: (document.getElementById("resumeBranch") || {}).textContent || "" } : null;
+    });
+    ok("reopen offers the saved location on the continue card", !!card && card.shown && !!card.branch,
+      card ? "branch=" + card.branch : "no card");
+
+    // one tap resumes exactly where the shopper left off
+    await page.click("#resumeCard");
+    await page.waitForSelector("#view-scan.active", { timeout: 25000 });
+    ok("continue card opens the scanner", true);
+
+    // a plain refresh behaves the same: picker first, card on top
     await page.reload({ waitUntil: "networkidle2" });
-    await page.waitForSelector(".view.active", { timeout: 25000 });
-    const refreshed = await activeView(page);
-    ok("refresh keeps the location", refreshed === "view-scan", "view=" + refreshed);
+    await page.waitForSelector("#view-cities.active", { timeout: 25000 });
+    await page.waitForFunction(
+      () => { const n = document.getElementById("resumeCard"); return n && !n.classList.contains("hidden"); },
+      { timeout: 15000 }
+    ).catch(() => {});
+    const refreshedCard = await page.evaluate(() => {
+      const n = document.getElementById("resumeCard");
+      return n ? !n.classList.contains("hidden") : false;
+    });
+    ok("refresh keeps the preference on the card", refreshedCard);
 
     if (page.errors.length) ok("no page errors during reopen", false, page.errors.join(" | "));
     await browser.close();
@@ -198,8 +225,16 @@ async function main() {
     await page.goto(BASE + "/", { waitUntil: "domcontentloaded" }).catch(() => {});
     await sleep(3000);
     await page.setOfflineMode(false);
-    const stillSaved = await page.evaluate(() => !!JSON.parse(localStorage.getItem("s2g.branch") || "null"));
-    ok("preference survives a network failure at launch", stillSaved, "stored=" + stillSaved);
+    const offlineState = await page.evaluate(() => {
+      const n = document.getElementById("resumeCard");
+      return {
+        stillSaved: !!JSON.parse(localStorage.getItem("s2g.branch") || "null"),
+        cardShown: n ? !n.classList.contains("hidden") : false,
+        view: (document.querySelector(".view.active") || {}).id,
+      };
+    });
+    ok("preference survives a network failure at launch", offlineState.stillSaved, "stored=" + offlineState.stillSaved);
+    ok("offline launch still offers the continue card", offlineState.cardShown, "view=" + offlineState.view);
     await browser.close();
   }
 

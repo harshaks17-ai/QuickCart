@@ -36,10 +36,11 @@
       $("#gPw").focus();
     }));
     S.wirePasswordToggles();
+    $("#btnOutM").innerHTML = icon("logout");
+    $("#btnOutM").addEventListener("click", logout);
     $("#btnOut").addEventListener("click", logout);
     $("#btnRefresh").addEventListener("click", () => renderPanel(state.panel));
     $("#btnQrCam").addEventListener("click", toggleCam);
-    $("#btnQrTorch").addEventListener("click", () => toast("Switching torch is handled by your browser", "info"));
     $("#qrGo").addEventListener("click", () => verify($("#qrManual").value.trim()));
     $("#qrManual").addEventListener("keydown", (e) => { if (e.key === "Enter") verify($("#qrManual").value.trim()); });
     $("#cashGo").addEventListener("click", confirmCashByNo);
@@ -70,7 +71,6 @@
     $("#btnOut").innerHTML = icon("logout") + "<span>Sign out</span>";
     $("#btnRefresh").innerHTML = icon("refresh") + "<span>Refresh</span>";
     $("#btnQrCam").innerHTML = icon("camera") + "<span>Start camera</span>";
-    $("#btnQrTorch").innerHTML = icon("bolt") + "<span>Torch</span>";
     $("#qrGo").innerHTML = icon("checkCircle") + "<span>Verify pass</span>";
     $("#cashGo").innerHTML = icon("check") + "<span>Confirm cash</span>";
     $("#rsGo").innerHTML = icon("plus") + "<span>Add to stock</span>";
@@ -131,6 +131,11 @@
     $("#app").hidden = false;
     $("#whoName").textContent = user.full_name || user.phone;
     $("#whoBranch").textContent = (user.branch_name || "No branch") + (user.store_name ? " / " + user.store_name : "");
+    // mobile header: profile + sign-out live in the sidebar on desktop, but the
+    // sidebar is hidden under 1000px, so the chip is the only profile on a phone
+    $("#acctName").textContent = user.full_name || user.phone || "Staff";
+    $("#acctRole").textContent = "Store staff";
+    $("#acctAv").textContent = ((user.full_name || user.phone || "?").trim()[0] || "?").toUpperCase();
     go("overview");
     startCam();
     trapBack();

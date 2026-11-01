@@ -51,51 +51,38 @@
   }
 
   /* ================================================================ views */
-  const VIEW_STACK_LIMIT = 12;
-  let suppressPop = false;
-
-  /* Push a history entry per view so the Android back button and the browser
-     back button walk through the app instead of leaving it. */
-  function pushView(name) {
-    try {
-      if (!history.state || history.state.v !== name) {
-        history.pushState({ v: name, t: Date.now() }, "", location.pathname + "?v=" + name);
-      }
-    } catch (e) { /* history unavailable */ }
-  }
+  /* One browser history entry per screen. The first screen replaces the
+     entry the app loaded at, so the very first hardware back exits the app
+     cleanly instead of stepping through a phantom screen. Every deeper
+     navigation pushes, so the phone's back button (or the in-app arrow)
+     walks the picker, the scanner, the cart and the bill in reverse order. */
+  let viewDepth = 0; // which of our history entries is on screen right now
 
   function goBack() {
-    const prev = viewHistory[0];
-    if (prev) {
-      // we own the stack; history.back() only keeps the browser entry in step
-      viewHistory.shift();
-      suppressPop = true;
+    // the browser stack is the only stack: one back() and the popstate
+    // handler lands us on the screen we came from. At the root there is
+    // nothing behind this screen — the hardware button leaves the app.
+    if (viewDepth > 0) {
       try { history.back(); } catch (e) {}
-      setTimeout(() => { suppressPop = false; }, 320);
-      show(prev, true);
       return;
     }
-    // Root of the picker: there is nothing behind it, so stay put. Sending the
-    // user to Profile from here read as "the back button is broken".
-    if (state.view === "cities") return;
-    if (state.view === "scan") { show("branches"); return; }
-    show(session.branch ? "scan" : "cities");
+    if (state.view !== "cities" && state.view !== "auth") show("cities");
   }
 
-  let viewHistory = [];
-
+  /* The browser or the phone back button moved us. */
   window.addEventListener("popstate", (e) => {
-    const target = (e.state && e.state.v) || null;
-    if (!target || target === state.view) return;
-    // the browser or the phone back button moved us: rebuild our stack so the
-    // next in-app back press steps to the screen we actually came from
-    viewHistory = viewHistory.filter((v) => v !== target);
-    viewHistory.unshift(state.view);
-    if (viewHistory.length > VIEW_STACK_LIMIT) viewHistory.pop();
+    const st = e.state || {};
+    if (typeof st.i !== "number" || !st.v) return; // entry before the app: let it go
+    viewDepth = st.i;
+    let target = st.v;
+    // a placed order has no "pay again" story: backing out of the bill goes
+    // to the scanner rather than re-entering the finished payment screens
+    if ((target === "pay" || target === "checkout") && state.view === "bill") target = "scan";
+    if (target === state.view) return;
     show(target, true);
   });
 
-  function show(name, fromPop) {
+  function show(name, fromPop, opts) {
     const next = $("#view-" + name);
     if (!next) return;
     if (state.view === name) return;
@@ -106,10 +93,21 @@
       setTimeout(() => prev.classList.remove("active", "leaving"), 250);
     }
 
-    if (!fromPop && prev) {
-      viewHistory.unshift(state.view);
-      if (viewHistory.length > VIEW_STACK_LIMIT) viewHistory.pop();
-      pushView(name);
+    if (!fromPop) {
+      try {
+        if (!prev) {
+          // first screen after load: own the entry, depth 0
+          history.replaceState({ v: name, i: 0 }, "", location.pathname + "?v=" + name);
+          viewDepth = 0;
+        } else if (opts && opts.replace) {
+          // a screen that must not re-appear on back (signed in, placed an
+          // order): overwrite the current entry instead of pushing
+          history.replaceState({ v: name, i: viewDepth }, "", location.pathname + "?v=" + name);
+        } else {
+          history.pushState({ v: name, i: viewDepth + 1 }, "", location.pathname + "?v=" + name);
+          viewDepth += 1;
+        }
+      } catch (e) { /* history unavailable */ }
     }
 
     // activate after the outgoing view is gone, and let layout settle
@@ -127,17 +125,24 @@
     stopTimers();
   }
 
-  /* The back arrow is only shown when it actually leads somewhere. A back
-     button at the root of the picker is a trap, not a control. */
+  /* The back arrow is only shown when the browser stack actually has a screen
+     behind this one — a back button at the picker root is a trap, not a tool. */
   function syncBackButton() {
     const btn = $("#btnBackTop");
-    if (btn) btn.hidden = viewHistory.length === 0;
+    if (btn) btn.hidden = viewDepth === 0;
   }
 
-  /* The top bar always describes where you are right now. */
+  /* The top bar always describes where you are right now. Long supermarket
+     names step their font down to fit instead of reading "Vijetha Super…". */
   function setBar(title, sub) {
-    $("#barTitle").textContent = title || "QuickCart";
+    const t = $("#barTitle");
+    t.textContent = title || "QuickCart";
     $("#barSub").textContent = sub || "";
+    t.classList.remove("bar-compact", "bar-tiny");
+    if (t.offsetParent && t.scrollWidth > t.clientWidth + 1) {
+      t.classList.add("bar-compact");
+      if (t.scrollWidth > t.clientWidth + 1) t.classList.add("bar-tiny");
+    }
   }
 
   function barFor(name) {
@@ -200,7 +205,16 @@
 
     let me = null;
     if (session.access) {
-      try { me = await get("/api/auth/me"); } catch (e) { session.clear(); }
+      try {
+        me = await get("/api/auth/me");
+      } catch (e) {
+        // A network blip at launch must not log the shopper out: the phone is
+        // offline for a second far too often, and re-signing-in every time is
+        // the exact behaviour that made the app feel broken. A dead or revoked
+        // token answers 401/403 — that is the case that clears the session.
+        if (e && (e.status === 401 || e.status === 403)) session.clear();
+        else if (session.user) me = session.user;
+      }
     }
 
     await runSplash();
@@ -215,7 +229,7 @@
       stopCamera();
       session.clear();
       toast("Please sign in again", "info");
-      show("auth");
+      show("auth", false, { replace: true });
     });
   }
 
@@ -228,6 +242,7 @@
       "#pfOrdersIc": "receipt", "#pfStoreIc": "pin", "#pfHelpIc": "info", "#pfOutIc": "logout",
       "#pfChev1": "arrowRight", "#pfChev2": "arrowRight", "#pfChev3": "arrowRight", "#pfChev4": "arrowRight",
       "#scanClose": "x",
+      ".rc-pin": "pin", ".rc-go": "arrowRight",
     };
     Object.keys(simple).forEach((sel) => {
       const node = $(sel);
@@ -486,10 +501,11 @@ function onSignedIn(user, silent) {
     }
     $("#topbar").hidden = false;
     icons();
-    restoreLocation().then((restored) => {
-      if (!restored) show("cities");
-    });
-    if (!silent) return;
+    // Every fresh open lands on the picker dashboard. A saved location is
+    // offered as a one-tap Continue card — never auto-loaded, so nothing can
+    // silently drop the user back into last month's supermarket.
+    show("cities", false, { replace: true });
+    checkSavedLocation();
   }
 
   function wireNav() {
@@ -528,6 +544,7 @@ function onSignedIn(user, silent) {
       $("#citySearchClear").classList.add("hidden");
       runSearch("");
     });
+    $("#resumeCard").addEventListener("click", continueAtSavedLocation);
   }
 
   async function runSearch(q) {
@@ -764,58 +781,101 @@ const tills = (b.counter_count || 1);
      out, is what clears it. */
   function forgetLocation() {
     session.branch = null;
+    // the Continue card must not outlive the preference it was built from
+    resumeData = null;
+    renderResumeCard();
   }
 
-  /* Resume the saved location without asking again.
-     Only a location that has genuinely disappeared is forgotten. A dropped
-     connection, a 5xx or an expired token must NOT erase the preference: the
-     phone is often offline for a second at exactly this moment, and wiping the
-     choice then is what makes the app look like it never saved anything. */
-  async function restoreLocation() {
+  /* A chosen location is a lasting preference, and the picker always opens
+     first: a fresh open must land on the choose-a-supermarket dashboard, never
+     straight inside last time's store. The saved choice is surfaced as a
+     one-tap Continue card. Only a branch that has genuinely disappeared from
+     the catalogue is forgotten; a dropped connection must NOT erase the
+     preference, the card simply stays and works offline. */
+  let resumeData = null; // validated saved location awaiting a tap
+
+  function renderResumeCard() {
+    const card = $("#resumeCard");
+    if (!card) return;
+    const saved = resumeData
+      ? (resumeData.offline ? resumeData.saved : resumeData.branch)
+      : session.branch;
+    if (!saved) { card.classList.add("hidden"); return; }
+    $("#resumeBranch").textContent = saved.name || "";
+    $("#resumeStore").textContent = [saved.store || "", saved.city || ""].filter(Boolean).join(" · ");
+    $("#resumeKicker").textContent = resumeData && resumeData.offline
+      ? "You are offline — shopping saved anyway"
+      : "Pick up where you shopped last time";
+    card.classList.remove("hidden");
+  }
+
+  async function checkSavedLocation() {
+    resumeData = null;
     const saved = session.branch;
-    if (!saved || !saved.id) return false;
+    if (!saved || !saved.id) { renderResumeCard(); return; }
 
     let stores;
     try {
       stores = await get("/api/stores");
     } catch (e) {
-      // could not check: keep the preference and go straight to the scanner,
-      // which will recover on its own once the connection is back
-      return resumeOffline(saved);
+      // cannot check: keep the preference and offer to continue, which will
+      // recover on its own once the connection is back
+      resumeData = { saved, offline: true };
+      renderResumeCard();
+      return;
     }
 
-    let found = null;
-    let owner = null;
     for (const store of stores || []) {
       const hit = (store.branches || []).find((b) => b.id === saved.id);
-      if (hit) { found = hit; owner = store; break; }
+      if (hit) {
+        // the preference stores its own copy of the store name; refresh both
+        resumeData = { branch: hit, store, saved: Object.assign({}, saved, { store: store.name }) };
+        break;
+      }
     }
-
-    // the branch was removed from the catalogue: that is a real change, so the
-    // old preference is worthless and the picker should run again
-    if (!found) {
+    if (!resumeData) {
+      // the branch was removed from the catalogue: that is a real change, so
+      // the old preference is worthless and no card is offered
       forgetLocation();
-      return false;
     }
+    renderResumeCard();
+  }
 
-    state.store = owner;
-    state.branch = found;
-    state.city = { name: found.city };
-    S.brandVars(owner);
-    setBar(owner.name, found.name);
-
-    // the basket may have been converted to an order last session; a failure
-    // here is not a reason to throw away the location
+  async function continueAtSavedLocation() {
+    const card = $("#resumeCard");
+    if (!resumeData) await checkSavedLocation();
+    if (!resumeData || (card && card.dataset.busy)) return;
+    if (card) { card.dataset.busy = "1"; card.classList.add("busy"); }
     try {
-      state.cart = await get("/api/cart");
-    } catch (e) {
-      try {
-        state.cart = await post("/api/cart/select-branch", { branch_id: found.id });
-      } catch (e2) { state.cart = null; }
+      if (resumeData.offline) {
+        resumeOffline(resumeData.saved);
+      } else {
+        const { branch, store } = resumeData;
+        state.store = store;
+        state.branch = branch;
+        state.city = { name: branch.city };
+        S.brandVars(store);
+        setBar(store.name, branch.name);
+        // the basket may have been converted to an order last session; a
+        // failure here is not a reason to throw away the location
+        try {
+          state.cart = await get("/api/cart");
+        } catch (e) {
+          try {
+            state.cart = await post("/api/cart/select-branch", { branch_id: branch.id });
+          } catch (e2) { state.cart = null; }
+        }
+        renderCart();
+        toast("Shopping at " + branch.name, "ok");
+      }
+      resumeData = null;
+      renderResumeCard();
+      show("scan");
+    } catch (err) {
+      toast(err.message, "err");
+    } finally {
+      if (card) { delete card.dataset.busy; card.classList.remove("busy"); }
     }
-    renderCart();
-    show("scan");
-    return true;
   }
 
   function resumeOffline(saved) {
@@ -827,8 +887,6 @@ const tills = (b.counter_count || 1);
     state.city = { name: saved.city };
     setBar(saved.store || "QuickCart", saved.name);
     renderCart();
-    show("scan");
-    return true;
   }
 
   /* ============================================================== scanner */
@@ -1586,7 +1644,7 @@ const tills = (b.counter_count || 1);
         stopCamera();
         icons();
         toast("Signed out", "info");
-        show("auth");
+        show("auth", false, { replace: true });
       });
   }
 

@@ -75,9 +75,32 @@ app.add_middleware(
 async def security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    # SAMEORIGIN on top of CSP frame-ancestors as a belt for older browsers
     response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(self), geolocation=(), microphone=()")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "; ".join(
+            (
+                "default-src 'self'",
+                # Google identity iframe loads accounts.google.com/gsi/client;
+                # the Razorpay modal loads checkout.razorpay.com/v1/checkout.js
+                "script-src 'self' https://accounts.google.com https://checkout.razorpay.com",
+                "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+                "font-src 'self' data: https://fonts.gstatic.com",
+                "img-src 'self' data: blob: https:",
+                "media-src 'self' blob:",
+                "connect-src 'self' https://accounts.google.com https://api.razorpay.com https://lumberjack.razorpay.com",
+                "frame-src 'self' https://accounts.google.com https://api.razorpay.com https://checkout.razorpay.com",
+                "worker-src 'self' blob:",
+                "object-src 'none'",
+                "base-uri 'self'",
+                "form-action 'self'",
+                "frame-ancestors 'self'",
+            )
+        ),
+    )
     if settings.environment == "production":
         response.headers.setdefault(
             "Strict-Transport-Security", "max-age=31536000; includeSubDomains"

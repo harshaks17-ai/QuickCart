@@ -52,6 +52,8 @@ def clear_rate_limits():
     from app.api.routers import auth as auth_router
 
     auth_router._limiter.reset_all()
+    auth_router._login_guard.reset_all()
+    auth_router._otp_guard.reset_all()
     yield
     auth_router._limiter.reset_all()
 

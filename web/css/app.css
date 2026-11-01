@@ -152,6 +152,49 @@
 }
 .pw-details[open] summary::before { transform: rotate(45deg); }
 
+/* ------------------------------------------- resume card (saved location) */
+.resume-card {
+  display: flex; align-items: center; gap: 13px;
+  width: 100%;
+  padding: 13px 15px;
+  border-radius: var(--r-md);
+  background: linear-gradient(120deg, #FFF4EC, #fff 55%);
+  border: 1.5px solid rgba(255, 90, 31, .35);
+  box-shadow: var(--shadow-1);
+  text-align: left;
+  transition: transform .25s var(--ease-spring), box-shadow .25s;
+}
+.resume-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); }
+.resume-card.busy { opacity: .7; pointer-events: none; }
+.resume-card .rc-pin {
+  flex: none;
+  width: 42px; height: 42px;
+  display: grid; place-items: center;
+  border-radius: 13px;
+  background: var(--ink-900);
+  color: #FFB38A;
+}
+.resume-card .rc-pin svg { width: 20px; height: 20px; }
+.resume-card .rc-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.resume-card .rc-meta .label { margin: 0; color: rgba(224, 90, 20, .95); }
+.resume-card .rc-meta b {
+  font-size: 15.5px; font-weight: 700;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.resume-card .rc-meta .text-dim {
+  font-size: 12.5px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.resume-card .rc-go {
+  flex: none;
+  width: 32px; height: 32px;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  background: rgba(255, 90, 31, .14);
+  color: #E05A14;
+}
+.resume-card .rc-go svg { width: 16px; height: 16px; }
+
 /* --------------------------------------------------------------- search */
 .search-row {
   position: relative;
@@ -516,26 +559,12 @@ body { overflow-x: hidden; }
   max-width: none;
   border: 0;
 }
-/* html5-qrcode draws its own highlight box; we draw the reticle instead. */
+/* html5-qrcode draws its own shaded region and highlight box; we draw the
+   reticle on the clean full-brightness feed instead. */
 .cam-mount #qr-shaded-region,
 .cam-mount span[style*="z-index: 2"],
 .cam-mount > div > div[style*="position: absolute"] { display: none !important; }
-.cam-mount::after {
-  content: "";
-  position: absolute;
-  left: 0; right: 0;
-  top: var(--qr-top, 0px);
-  height: var(--qr-h, 0px);
-  background: rgba(4, 7, 11, .45);
-  box-shadow: 0 0 0 9999px rgba(4, 7, 11, .45);
-  pointer-events: none;
-  z-index: 3;
-}
 
-.scan-vignette {
-  position: absolute; inset: 0; z-index: 3; pointer-events: none;
-  background: radial-gradient(72% 58% at 50% 48%, transparent 38%, rgba(4, 7, 11, .78) 100%);
-}
 .scan-beam {
   position: absolute; z-index: 4;
   left: 50%;
@@ -556,21 +585,6 @@ body { overflow-x: hidden; }
   88% { opacity: 1; }
   100% { transform: translateY(var(--qr-h, 46%)); opacity: 0; }
 }
-.floor-grid {
-  position: absolute; z-index: 3; left: -20%; right: -20%; bottom: -12%; height: 44%;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, .16) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, .16) 1px, transparent 1px);
-  background-size: 30px 30px;
-  transform: perspective(260px) rotateX(74deg);
-  transform-origin: bottom center;
-  animation: floorRun 3s linear infinite;
-  mask-image: linear-gradient(to top, #000 5%, transparent 92%);
-  -webkit-mask-image: linear-gradient(to top, #000 5%, transparent 92%);
-  pointer-events: none;
-  opacity: .55;
-}
-@keyframes floorRun { to { background-position: 0 30px; } }
 
 .reticle {
   position: absolute;

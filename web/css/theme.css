@@ -321,6 +321,9 @@ select.input {
   letter-spacing: -.035em;
   color: var(--ink-900);
 }
+/* the top bar steps long supermarket names down instead of chopping them */
+#barTitle.bar-compact { font-size: 16px; }
+#barTitle.bar-tiny { font-size: 13px; }
 .brand-sub {
   font-size: 9.5px;
   letter-spacing: .3em;
