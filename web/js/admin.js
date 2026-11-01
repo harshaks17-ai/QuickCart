@@ -28,6 +28,7 @@
     $("#gGo").addEventListener("click", login);
     $("#gPw").addEventListener("keydown", (e) => { if (e.key === "Enter") login(); });
     $$(".gate-user").forEach((g) => g.addEventListener("click", () => { $("#gId").value = g.dataset.fill; $("#gPw").focus(); }));
+    S.wirePasswordToggles();
     $("#btnOut").addEventListener("click", logout);
     $("#btnRefresh").addEventListener("click", () => renderPanel(state.panel));
     $("#uQ").addEventListener("input", debounce(renderUsers, 250));
@@ -103,7 +104,9 @@
       session.save(tokens);
       enter(tokens.user);
     } catch (e) {
-      err.textContent = e.message;
+      err.textContent = (e.status === 401 || e.code === "bad_credentials")
+        ? "Wrong mobile or password. Check both — the password is case-sensitive."
+        : e.message;
       err.classList.remove("hidden");
     } finally { icons(); }
   }

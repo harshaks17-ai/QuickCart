@@ -102,13 +102,22 @@
               <div class="stack gap-10 mt-12">
                 <div class="field">
                   <label for="pwId">Mobile or email</label>
-                  <input class="input" id="pwId" autocomplete="username" placeholder="you@example.com" />
+                  <input class="input" id="pwId" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="9876543210 or you@example.com" />
                 </div>
                 <div class="field">
                   <label for="pwPw">Password</label>
                   <input class="input" id="pwPw" type="password" autocomplete="current-password" placeholder="Your password" />
+                  <p class="hint">Case-sensitive — check the first letter.</p>
                 </div>
                 <button class="btn btn-ink btn-block" id="btnPwLogin" type="button">Sign in</button>
+                <div class="dev-fill hidden" id="devFill">
+                  <span class="dev-title">dev accounts &middot; one tap fills and signs in</span>
+                  <div class="row gap-8">
+                    <button class="btn btn-ghost btn-sm" data-fill="9000000003" type="button">Customer</button>
+                    <button class="btn btn-ghost btn-sm" data-fill="9000000002" type="button">Staff</button>
+                    <button class="btn btn-ghost btn-sm" data-fill="9000000001" type="button">Admin</button>
+                  </div>
+                </div>
               </div>
             </details>
 

@@ -26,7 +26,7 @@
     <div class="card card-pad">
       <div class="field">
         <label for="gId">Mobile or email</label>
-        <input class="input" id="gId" autocomplete="username" autocomplete="username" placeholder="your admin id or email" />
+        <input class="input" id="gId" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="your admin id or email" />
       </div>
       <div class="field">
         <label for="gPw">Password</label>
@@ -34,6 +34,10 @@
       </div>
       <p class="err-text hidden" id="gErr"></p>
       <button class="btn btn-primary btn-block btn-lg mt-8" id="gGo" type="button"></button>
+      <p class="hint center-text mt-8">Password is case-sensitive — check the first letter.</p>
+      <div class="row gap-8 mt-12">
+        <button class="btn btn-ghost btn-sm grow gate-user" data-fill="9000000001" type="button">Fill admin account</button>
+      </div>
       <div class="divider"></div>
     </div>
     <div class="row gap-10 mt-16 center">

@@ -316,6 +316,24 @@
     $("#pwPw").addEventListener("keydown", (e) => { if (e.key === "Enter") passwordLogin(); });
     $("#btnSignup").addEventListener("click", signUp);
 
+    S.wirePasswordToggles();
+
+    /* ?dev=1: one-tap test accounts so a helper never has to type the demo
+       password on a phone keyboard (it is case-sensitive). */
+    if ((location.search || "").indexOf("dev=1") >= 0) {
+      const host = $("#devFill");
+      if (host) {
+        host.classList.remove("hidden");
+        host.querySelectorAll("[data-fill]").forEach((p) => {
+          p.addEventListener("click", () => {
+            $("#pwId").value = p.dataset.fill;
+            $("#pwPw").value = "scan2go123";
+            passwordLogin();
+          });
+        });
+      }
+    }
+
     $("#btnGoogle").addEventListener("click", googleSignIn);
     $("#btnApple").addEventListener("click", appleSignIn);
   }
@@ -372,7 +390,9 @@
       toast("Welcome back", "ok");
       onSignedIn(tokens.user);
     } catch (err) {
-      authError(err.message);
+      authError((err.status === 401 || err.code === "bad_credentials")
+        ? "Wrong mobile or password. Check both — and note the password is case-sensitive."
+        : err.message);
     } finally {
       busy($("#btnPwLogin"), false);
     }

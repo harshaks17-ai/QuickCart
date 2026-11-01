@@ -203,6 +203,8 @@
     users: P('<circle cx="9" cy="8" r="3.4"/><path d="M2.5 20c1.3-3.2 3.7-4.8 6.5-4.8s5.2 1.6 6.5 4.8"/><path d="M16.5 5.2a3.4 3.4 0 0 1 0 6.6M18 20c-.4-2-1.4-3.5-2.8-4.4"/>'),
     tag: P('<path d="M12.6 3H20a1 1 0 0 1 1 1v7.4a2 2 0 0 1-.6 1.4l-8 8a2 2 0 0 1-2.8 0l-6.6-6.6a2 2 0 0 1 0-2.8l8-8a2 2 0 0 1 1.4-.6z"/><circle cx="16.5" cy="7.5" r="1.3"/>'),
     refresh: P('<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>'),
+    eye: P('<path d="M2 12s3.6-6.4 10-6.4S22 12 22 12s-3.6 6.4-10 6.4S2 12 2 12z"/><circle cx="12" cy="12" r="2.7"/>'),
+    eyeOff: P('<path d="M10.6 5.7A11 11 0 0 1 12 5.6c6.4 0 10 6.4 10 6.4a17.6 17.6 0 0 1-2.4 3.1M7.6 7.6C4.4 9.2 2 12 2 12s3.6 6.4 10 6.4a11 11 0 0 0 3.3-.5"/><path d="M9.9 9.9a2.9 2.9 0 1 0 4.2 4.2"/><path d="M3 3l18 18"/>'),
     camera: P('<path d="M4 8.5h3l1.6-2.2h6.8L17 8.5h3a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 20 19.5H4A1.5 1.5 0 0 1 2.5 18v-8A1.5 1.5 0 0 1 4 8.5z"/><circle cx="12" cy="14" r="3.6"/>'),
     keyboard: P('<rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>'),
     download: P('<path d="M12 3v12M7.5 10.5L12 15l4.5-4.5"/><path d="M4 20h16"/>'),
@@ -451,6 +453,38 @@
 
   S.haptics = function (ms) {
     if (navigator.vibrate) { try { navigator.vibrate(ms || 12); } catch (e) {} }
+  };
+
+  /* ------------------------------------------------------------ passwords */
+  /* Phones type passwords blind: one tap must reveal what was typed. Wraps
+     each password input in .pw-wrap and floats an eye button inside it, so it
+     lines up whatever sits around the field (labels, hints, console gates). */
+  S.wirePasswordToggles = function (root) {
+    root = root || document;
+    root.querySelectorAll("input[type=password]").forEach((inp) => {
+      const field = inp.closest(".field") || inp.parentElement;
+      if (!field || inp.dataset.eye === "1") return;
+      inp.dataset.eye = "1";
+
+      const wrap = S.el("div", { class: "pw-wrap" });
+      inp.parentNode.insertBefore(wrap, inp);
+      wrap.appendChild(inp);
+
+      const btn = S.el("button", {
+        class: "pw-eye",
+        type: "button",
+        "aria-label": "Show password",
+        "aria-controls": inp.id || "",
+      });
+      btn.innerHTML = S.icon("eye");
+      btn.addEventListener("click", () => {
+        const reveal = inp.type === "password";
+        inp.type = reveal ? "text" : "password";
+        btn.innerHTML = S.icon(reveal ? "eyeOff" : "eye");
+        btn.setAttribute("aria-label", reveal ? "Hide password" : "Show password");
+      });
+      wrap.appendChild(btn);
+    });
   };
 
   /* ------------------------------------------------------------------ pwa */

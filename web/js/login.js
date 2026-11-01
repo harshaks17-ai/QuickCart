@@ -180,7 +180,30 @@
       busy(btn, true);
       try {
         done(await post("/api/auth/login", { identifier: identifier, password: password }));
-      } catch (ex) { err(errBox, ex.message); } finally { busy(btn, false); }
+      } catch (ex) {
+        err(errBox, (ex.status === 401 || ex.code === "bad_credentials")
+          ? "Wrong mobile or password. Check both — and note the password is case-sensitive."
+          : ex.message);
+      } finally { busy(btn, false); }
+    });
+  }
+
+  /* ?dev=1 on the url reveals one-tap test-account pills so a helper never has
+     to type the demo password on a phone keyboard (it is case-sensitive). */
+  function wireDevFill() {
+    if ((location.search || "").indexOf("dev=1") < 0) return;
+    const host = $("#devFill");
+    if (!host) return;
+    host.classList.remove("hidden");
+    host.querySelectorAll("[data-fill]").forEach((p) => {
+      p.addEventListener("click", () => {
+        const id = $("#pwId");
+        const pw = $("#pwPw");
+        if (!id || !pw) return;
+        id.value = p.dataset.fill;
+        pw.value = "scan2go123";
+        $("#pwGo").click();
+      });
     });
   }
 
@@ -231,6 +254,8 @@
     wireOtp();
     wirePassword();
     wireSignup();
+    wireDevFill();
+    S.wirePasswordToggles();
     loadMethods();
 
     const back = $("#btnBack");

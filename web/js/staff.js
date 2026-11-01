@@ -35,6 +35,7 @@
       $("#gId").value = g.dataset.fill;
       $("#gPw").focus();
     }));
+    S.wirePasswordToggles();
     $("#btnOut").addEventListener("click", logout);
     $("#btnRefresh").addEventListener("click", () => renderPanel(state.panel));
     $("#btnQrCam").addEventListener("click", toggleCam);
@@ -115,7 +116,9 @@
       }
       enter(tokens.user);
     } catch (e) {
-      err.textContent = e.message;
+      err.textContent = (e.status === 401 || e.code === "bad_credentials")
+        ? "Wrong mobile or password. Check both — the password is case-sensitive."
+        : e.message;
       err.classList.remove("hidden");
     } finally {
       btn.removeAttribute("disabled");
