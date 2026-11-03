@@ -266,3 +266,8 @@ table.tbl tbody td:last-child { border-radius: 0 12px 12px 0; }
   /* the desktop sidebar already carries profile and sign-out */
   .acct, #btnOutM { display: none; }
 }
+
+/* ratings rendered inside the dashboards (admin feedback): small amber stars,
+   sized here because the customer app's own scale rules live in app.css */
+.rating-row { display: inline-flex; gap: 4px; align-items: center; color: #B45309; }
+.rating-row svg { width: 15px; height: 15px; flex: none; }

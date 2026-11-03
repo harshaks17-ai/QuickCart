@@ -267,53 +267,51 @@
   };
 
   /* ---------------------------------------------------------------- logo */
-  /* "Lens": an aperture iris with a scan beam. Built at runtime so every
-     supermarket brand can wear its own colour. */
+  /* QuickCart mark: an orange-gradient tile with a white scanner ring,
+     barcode bars inside it and a diagonal tail. Built at runtime so custom
+     gradients stay possible.
+     opts.anim  = full intro (tile pops, ring draws, bars grow)   - splash
+     opts.spin  = animate the scan beam (default) or freeze it    - marks  */
   S.logo = function (opts) {
     const o = opts || {};
-    const a = o.accent || "#FF5A1F";
-    const b = o.accent2 || "#0E8F8F";
-    const plate = o.plate || "#14181F";
+    const a = o.accent || "#FF8A4C";
+    const b = o.accent2 || "#FF4D0F";
     const id = o.id || "lg" + Math.random().toString(36).slice(2, 8);
-    const cls = o.cls ? ' class="' + o.cls + '"' : "";
-    const spin = o.spin === false ? "" : ' style="transform-origin:50% 50%;animation:irisSpin 14s linear infinite"';
-    const beam = o.spin === false ? "" : ' style="animation:beamSweep 3.4s cubic-bezier(.16,1,.3,1) infinite"';
+    const anim = o.anim === true;
+    const spin = o.spin !== false;
+    const BARS = [
+      ["42", "3"], ["48", "1.5"], ["52", "4"], ["59", "2"], ["64", "1.5"], ["68", "3.5"],
+    ];
 
     return (
-      '<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"' + cls + " aria-hidden=\"true\">" +
+      '<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
       "<defs>" +
-      '<linearGradient id="' + id + 'a" x1="0" y1="0" x2="1" y2="1">' +
-      '<stop offset="0%" stop-color="' + a + '"/><stop offset="100%" stop-color="' + b + '"/></linearGradient>' +
-      '<linearGradient id="' + id + 'b" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#ffffff" stop-opacity=".82"/></linearGradient>' +
-      '<clipPath id="' + id + 'c"><rect x="2" y="2" width="60" height="60" rx="16"/></clipPath>' +
+      '<linearGradient id="' + id + 'bg" x1="0" y1="0" x2="1" y2="1">' +
+      '<stop offset="0" stop-color="' + a + '"/><stop offset="1" stop-color="' + b + '"/></linearGradient>' +
+      '<clipPath id="' + id + 'clip"><circle cx="58" cy="56" r="23"/></clipPath>' +
       "</defs>" +
-      '<g clip-path="url(#' + id + 'c)">' +
-      '<rect x="2" y="2" width="60" height="60" rx="16" fill="' + plate + '"/>' +
-      '<circle cx="32" cy="32" r="27" fill="url(#' + id + 'a)" opacity=".16"/>' +
-      /* aperture iris: three arcs at different radii, rotated */
-      '<g transform="rotate(0 32 32)"' + spin + ">" +
-      '<circle cx="32" cy="32" r="20" stroke="url(#' + id + 'a)" stroke-width="3.4" ' +
-      'stroke-linecap="round" stroke-dasharray="30 86" opacity=".95"/>' +
-      '<circle cx="32" cy="32" r="20" stroke="' + a + '" stroke-width="3.4" ' +
-      'stroke-linecap="round" stroke-dasharray="26 100" transform="rotate(120 32 32)" opacity=".7"/>' +
-      '<circle cx="32" cy="32" r="20" stroke="' + b + '" stroke-width="3.4" ' +
-      'stroke-linecap="round" stroke-dasharray="26 100" transform="rotate(240 32 32)" opacity=".85"/>' +
+      '<g class="' + (anim ? "stile" : "") + '">' +
+      '<rect width="120" height="120" rx="30" fill="url(#' + id + 'bg)"/>' +
+      /* scanner ring: the intro draws it, the resting logo keeps it whole */
+      (anim
+        ? '<circle class="sring" cx="58" cy="56" r="28" pathLength="190" fill="none" stroke="#FFFFFF" stroke-width="10"/>'
+        : '<circle cx="58" cy="56" r="28" fill="none" stroke="#FFFFFF" stroke-width="10"/>') +
+      /* barcode bars (intro grows them one by one) */
+      (anim
+        ? BARS.map(function (bar) {
+            return '<rect class="sbar" x="' + bar[0] + '" y="40" width="' + bar[1] + '" height="32" fill="#FFFFFF"/>';
+          }).join("")
+        : BARS.map(function (bar) {
+            return '<rect x="' + bar[0] + '" y="40" width="' + bar[1] + '" height="32" fill="#FFFFFF"/>';
+          }).join("")) +
+      /* scan beam sweeps inside the ring, forever on repeat visits */
+      '<g clip-path="url(#' + id + 'clip)">' +
+      '<path class="' + (anim || spin ? "sscan" : "") + '" d="M36 56 H80" stroke="#2DD4BF" stroke-width="2.5" stroke-linecap="round"/>' +
       "</g>" +
-      /* inner lens */
-      '<circle cx="32" cy="32" r="12.5" stroke="#ffffff" stroke-width="2.6" opacity=".92"/>' +
-      '<circle cx="32" cy="32" r="6.4" fill="url(#' + id + 'a)"/>' +
-      /* barcode bars inside the lens */
-      '<g stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" opacity=".95">' +
-      '<path d="M28 28.4v7.2"/><path d="M30.6 28.4v7.2"/><path d="M33.4 28.4v7.2"/><path d="M36 28.4v7.2"/>' +
+      (anim
+        ? '<path class="stail" pathLength="30" d="M76 74 L96 94" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round"/>'
+        : '<path d="M76 74 L96 94" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round"/>') +
       "</g>" +
-      /* scan beam sweeping through the plate */
-      '<g' + beam + ">" +
-      '<rect x="-4" y="30.6" width="72" height="2.8" rx="1.4" fill="url(#' + id + 'b)"/>' +
-      '<rect x="-4" y="29.4" width="72" height="5.2" rx="2.6" fill="url(#' + id + 'a)" opacity=".22"/>' +
-      "</g>" +
-      "</g>" +
-      '<rect x="2.6" y="2.6" width="58.8" height="58.8" rx="15.4" stroke="rgba(255,255,255,.28)" stroke-width="1.2"/>' +
       "</svg>"
     );
   };

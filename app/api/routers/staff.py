@@ -3,15 +3,18 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Query
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, or_, select
 
 from app.core.deps import CurrentUser, DbSession, store_staff
 from app.core.errors import Conflict, NotFound
 from app.models.catalog import Branch, BranchProduct, Product, StockMovement
 from app.models.enums import OrderStatus, StockReason, UserRole
+from app.models.offer import Offer, OfferProduct
 from app.models.order import Order, OrderItem
 from app.models.user import User
+from app.schemas.admin import OfferCreate, OfferOut, StoreProductRequest
 from app.schemas.order import OrderOut
+from app.services.catalog import offer_products
 from app.schemas.shop import (
     AdjustStockRequest,
     CashConfirmOut,
@@ -417,4 +420,163 @@ def dashboard_summary(db: DbSession, user: CurrentUser):
         "pending_cash_count": len(pending_cash),
         "low_stock_count": len(low),
         "revenue_today_display": format_rupees(sum(o.total_paise for o in today_orders)),
+    }
+
+
+# ------------------------------------------------------------------ offers
+# The supermarket runs its own offers: every offer the store console makes is
+# locked to the branch the staff member sits at, so a campaign never bleeds
+# into another branch of the same brand.
+def _offer_out(db, offer: Offer) -> OfferOut:
+    item = OfferOut.model_validate(offer)
+    item.offer_type = offer.offer_type.value
+    item.product_ids = offer_products(db, offer.id)
+    return item
+
+
+def _stocked_ids(db, branch_id: str, wanted: list[str]) -> set[str]:
+    ids = list(dict.fromkeys(wanted))
+    rows = db.scalars(
+        select(BranchProduct.product_id).where(
+            BranchProduct.branch_id == branch_id, BranchProduct.product_id.in_(ids)
+        )
+    ).all()
+    return set(rows)
+
+
+@router.get("/offers", response_model=list[OfferOut])
+def branch_offers(db: DbSession, user: CurrentUser):
+    store_staff(user)
+    branch = _branch(user, db)
+    rows = db.scalars(
+        select(Offer)
+        .where(or_(Offer.branch_id.is_(None), Offer.branch_id == branch.id))
+        .order_by(Offer.priority, Offer.name)
+    ).all()
+    return [_offer_out(db, o) for o in rows]
+
+
+@router.post("/offers", response_model=OfferOut, status_code=201)
+def create_branch_offer(payload: OfferCreate, db: DbSession, user: CurrentUser):
+    store_staff(user)
+    branch = _branch(user, db)
+    missing = set(payload.product_ids) - _stocked_ids(db, branch.id, payload.product_ids)
+    if missing:
+        raise NotFound("Every offer item must be stocked at your branch.", code="product_missing")
+    data = payload.model_dump()
+    data.pop("product_ids")
+    data["branch_id"] = branch.id  # offers made here are never network-wide
+    offer = Offer(**data)
+    db.add(offer)
+    db.flush()
+    for pid in dict.fromkeys(payload.product_ids):
+        db.add(OfferProduct(offer_id=offer.id, product_id=pid))
+    db.commit()
+    db.refresh(offer)
+    return _offer_out(db, offer)
+
+
+@router.patch("/offers/{offer_id}", response_model=OfferOut)
+def update_branch_offer(offer_id: str, payload: OfferCreate, db: DbSession, user: CurrentUser):
+    store_staff(user)
+    branch = _branch(user, db)
+    offer = db.get(Offer, offer_id)
+    if offer is None:
+        raise NotFound("Offer not found.", code="offer_missing")
+    if offer.branch_id is None or offer.branch_id != branch.id:
+        raise Conflict("Only offers created at your branch can be edited here.", code="offer_locked")
+    missing = set(payload.product_ids) - _stocked_ids(db, branch.id, payload.product_ids)
+    if missing:
+        raise NotFound("Every offer item must be stocked at your branch.", code="product_missing")
+    data = payload.model_dump()
+    data.pop("product_ids")
+    data["branch_id"] = branch.id
+    for key, value in data.items():
+        setattr(offer, key, value)
+    db.execute(delete(OfferProduct).where(OfferProduct.offer_id == offer.id))
+    for pid in dict.fromkeys(payload.product_ids):
+        db.add(OfferProduct(offer_id=offer.id, product_id=pid))
+    db.commit()
+    db.refresh(offer)
+    return _offer_out(db, offer)
+
+
+# ---------------------------------------------------------------- products
+@router.post("/products", status_code=201)
+def add_store_product(payload: StoreProductRequest, db: DbSession, user: CurrentUser):
+    """Add a product from the store console: catalogue entry + shelf stock."""
+    store_staff(user)
+    branch = _branch(user, db)
+    product = db.scalars(select(Product).where(Product.barcode == payload.barcode)).first()
+    if product is not None and product.supermarket_id != branch.store_id:
+        raise Conflict(
+            "That barcode is already a product of another supermarket.",
+            code="barcode_taken",
+        )
+    if product is None:
+        product = Product(
+            supermarket_id=branch.store_id,
+            barcode=payload.barcode,
+            name=payload.name.strip(),
+            brand=payload.brand.strip(),
+            category=payload.category.strip(),
+            hsn_code=payload.hsn_code.strip(),
+            gst_percent=payload.gst_percent,
+            unit=payload.unit,
+            mrp_paise=payload.mrp_paise,
+            image_hue=payload.image_hue,
+            is_active=True,
+        )
+        db.add(product)
+        db.flush()
+    else:
+        # known product of this brand: label/price updates are welcome
+        product.name = payload.name.strip()
+        product.brand = payload.brand.strip() or product.brand
+        product.category = payload.category.strip() or product.category
+        product.gst_percent = payload.gst_percent
+        product.mrp_paise = payload.mrp_paise or product.mrp_paise
+
+    price = payload.price_paise if payload.price_paise is not None else product.mrp_paise
+    bp = db.scalars(
+        select(BranchProduct).where(
+            BranchProduct.branch_id == branch.id, BranchProduct.product_id == product.id
+        )
+    ).first()
+    if bp is None:
+        bp = BranchProduct(
+            branch_id=branch.id,
+            product_id=product.id,
+            price_paise=price,
+            stock_qty=payload.stock_qty,
+            low_stock_threshold=payload.low_stock_threshold,
+        )
+        db.add(bp)
+    else:
+        bp.price_paise = price
+        bp.stock_qty += payload.stock_qty
+        bp.low_stock_threshold = payload.low_stock_threshold
+
+    if payload.stock_qty > 0:
+        db.add(
+            StockMovement(
+                branch_id=branch.id,
+                product_id=product.id,
+                delta=payload.stock_qty,
+                balance_after=bp.stock_qty,
+                reason=StockReason.RESTOCK,
+                actor_id=user.id,
+                note="New product listed at the branch",
+                created_at=datetime.utcnow(),
+            )
+        )
+    db.commit()
+    return {
+        "ok": True,
+        "product_id": product.id,
+        "barcode": product.barcode,
+        "name": product.name,
+        "stock_qty": bp.stock_qty,
+        "price_paise": bp.price_paise,
+        "message": f"{product.name} listed at {branch.name}",
     }

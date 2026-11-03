@@ -126,17 +126,6 @@
     <section class="panel" data-panel="stores">
       <div id="storeCards" class="grid grid-2"></div>
       <div class="card card-pad mt-16">
-        <h3 class="title-md mb-8">Brand logo</h3>
-        <p class="text-dim text-sm mb-16">Paste an official logo URL for any brand. It replaces the
-          generated mark on the customer store cards. Leave it empty to use the built-in tile.</p>
-        <div class="grid grid-3">
-          <div class="field"><label for="lgStore">Brand</label><select class="input" id="lgStore"></select></div>
-          <div class="field"><label for="lgUrl">Logo URL</label><input class="input" id="lgUrl" placeholder="https://.../logo.png" /></div>
-          <div class="field"><label>&nbsp;</label><button class="btn btn-primary btn-block" id="lgSave" type="button">Save logo</button></div>
-        </div>
-        <p class="hint" id="lgHint">Use an https image URL you have the right to use.</p>
-      </div>
-      <div class="card card-pad mt-16">
         <h3 class="title-md mb-16">Add a branch</h3>
         <div class="grid grid-3">
           <div class="field"><label for="bStore">Store</label><select class="input" id="bStore"></select></div>
@@ -149,64 +138,93 @@
         <p class="err-text hidden" id="bErr"></p>
         <button class="btn btn-primary" id="bGo" type="button"></button>
       </div>
-    </section>
-
-    <section class="panel" data-panel="catalogue">
-      <div class="card card-pad mb-16">
-        <div class="field" style="margin:0">
-          <label for="pQ">Search catalogue</label>
-          <input class="input" id="pQ" placeholder="Product name or barcode" />
-        </div>
-      </div>
-      <div class="card card-pad mb-16">
-        <div class="table-wrap"><table class="tbl" id="pTable"></table></div>
-      </div>
-      <div class="card card-pad">
-        <h3 class="title-md mb-16">Add a product</h3>
+      <div class="card card-pad mt-16">
+        <h3 class="title-md mb-8">Add a store login</h3>
+        <p class="text-dim text-sm mb-16">One login works one branch. Use it to hand a new
+          branch its own dashboard account when the supermarket went live without one.</p>
         <div class="grid grid-3">
-          <div class="field"><label for="npStore">Supermarket</label><select class="input" id="npStore"></select></div>
-          <div class="field"><label for="npBarcode">Barcode</label><input class="input mono" id="npBarcode" placeholder="8901234567890" /></div>
-          <div class="field"><label for="npName">Name</label><input class="input" id="npName" placeholder="Product name" /></div>
-          <div class="field"><label for="npBrand">Brand</label><input class="input" id="npBrand" /></div>
-          <div class="field"><label for="npCat">Category</label><input class="input" id="npCat" value="General" /></div>
-          <div class="field"><label for="npGst">GST percent</label><input class="input" id="npGst" type="number" value="5" min="0" max="28" /></div>
-          <div class="field"><label for="npMrp">MRP (paise)</label><input class="input" id="npMrp" type="number" value="10000" /></div>
-          <div class="field"><label for="npHue">Tile colour (0-360)</label><input class="input" id="npHue" type="number" value="20" min="0" max="360" /></div>
+          <div class="field"><label for="stBranch">Branch</label><select class="input" id="stBranch"></select></div>
+          <div class="field"><label for="stName">Staff name</label><input class="input" id="stName" placeholder="Store manager" /></div>
+          <div class="field"><label for="stPhone">Mobile</label><input class="input mono" id="stPhone" inputmode="numeric" placeholder="9876543210" /></div>
+          <div class="field"><label for="stEmail">Email (optional)</label><input class="input" id="stEmail" placeholder="store@brand.test" /></div>
+          <div class="field"><label for="stPass">Password</label><input class="input" id="stPass" type="password" autocomplete="new-password" placeholder="min 8 letters + numbers" /></div>
+          <div class="field"><label>&nbsp;</label><button class="btn btn-primary btn-block" id="stGo" type="button"></button></div>
         </div>
-        <p class="err-text hidden" id="npErr"></p>
-        <button class="btn btn-primary" id="npGo" type="button"></button>
+        <p class="err-text hidden" id="stErr"></p>
+        <p class="hint" id="stOk"></p>
       </div>
     </section>
 
-    <section class="panel" data-panel="offers">
+    <section class="panel" data-panel="creator">
       <div class="card card-pad mb-16">
-        <h3 class="title-md mb-16">Create an offer</h3>
+        <h3 class="title-md mb-8">New supermarket</h3>
+        <p class="text-dim text-sm mb-16">This creates the supermarket, its branches and the
+          store logins. The customer sees the logo and colours you set here.</p>
         <div class="grid grid-3">
-          <div class="field"><label for="ofName">Offer name</label><input class="input" id="ofName" placeholder="WeekendSaver" /></div>
-          <div class="field"><label for="ofType">Type</label>
-            <select class="input" id="ofType">
-              <option value="percent">Percent off</option>
-              <option value="flat">Flat amount off</option>
-              <option value="buy_x_get_y">Buy X get Y</option>
-              <option value="combo">Combo price</option>
+          <div class="field"><label for="crName">Supermarket name</label><input class="input" id="crName" placeholder="FreshMart" /></div>
+          <div class="field"><label for="crCode">Short code</label><input class="input mono" id="crCode" placeholder="FM" maxlength="4" /></div>
+          <div class="field"><label for="crTag">Tagline</label><input class="input" id="crTag" placeholder="Everyday low price" /></div>
+          <div class="field"><label for="crAccent">Brand colour</label><input class="input" id="crAccent" type="color" value="#FF5A1F" /></div>
+          <div class="field"><label for="crInk">Deep colour</label><input class="input" id="crInk" type="color" value="#14181F" /></div>
+          <div class="field"><label for="crEmblem">Emblem</label>
+            <select class="input" id="crEmblem">
+              <option value="lens">Shop lens</option><option value="basket">Basket</option>
+              <option value="bag">Bag</option><option value="cart">Cart</option>
+              <option value="star">Star</option><option value="sun">Sun</option>
+              <option value="pin">Location pin</option><option value="leaf">Leaf</option>
+              <option value="box">Box</option><option value="bolt">Bolt</option>
+              <option value="hanger">Hanger</option><option value="lotus">Lotus</option>
+              <option value="wheat">Wheat</option>
             </select>
           </div>
-          <div class="field"><label for="ofBranch">Branch</label><select class="input" id="ofBranch"></select></div>
-          <div class="field"><label for="ofPct">Percent</label><input class="input" id="ofPct" type="number" value="10" /></div>
-          <div class="field"><label for="ofFlat">Flat paise</label><input class="input" id="ofFlat" type="number" value="0" /></div>
-          <div class="field"><label for="ofBuy">Buy qty</label><input class="input" id="ofBuy" type="number" value="3" /></div>
-          <div class="field"><label for="ofGet">Free qty</label><input class="input" id="ofGet" type="number" value="1" /></div>
-          <div class="field"><label for="ofCombo">Combo price (paise)</label><input class="input" id="ofCombo" type="number" value="9000" /></div>
-          <div class="field"><label for="ofProducts">Product barcodes (comma separated)</label><input class="input mono" id="ofProducts" placeholder="8901063093116,8901491109871" /></div>
         </div>
-        <div class="row gap-16 mt-8">
-          <div class="row gap-8"><button class="switch" id="ofStack" type="button"></button><span class="text-sm">Stackable with other offers</span></div>
-        </div>
-        <p class="err-text hidden" id="ofErr"></p>
-        <button class="btn btn-primary mt-12" id="ofGo" type="button"></button>
       </div>
-      <div class="card card-pad">
-        <div class="table-wrap"><table class="tbl" id="oTable"></table></div>
+
+      <div class="card card-pad mb-16">
+        <h3 class="title-md mb-8">Store logo</h3>
+        <p class="text-dim text-sm mb-16">Upload a PNG, JPG or WebP (up to 2 MB). It shows on
+          the customer's city picker and at the top of their scan screen.</p>
+        <div class="row gap-16 wrapline">
+          <label class="btn btn-ghost" for="crLogo" id="logoPick">
+            <input type="file" id="crLogo" accept="image/png,image/jpeg,image/webp" hidden />
+            <span id="logoPickLbl">Choose an image</span>
+          </label>
+          <span class="brand-mark" id="logoPreview" style="width:64px;height:64px"></span>
+          <span class="text-sm text-dim" id="logoState">No logo chosen — the generated tile will be used.</span>
+        </div>
+        <p class="err-text hidden" id="logoErr"></p>
+      </div>
+
+      <div class="card card-pad mb-16">
+        <h3 class="title-md mb-8">Dashboard login</h3>
+        <p class="text-dim text-sm mb-16">The first branch gets this login. Any extra branch
+          with its own mobile below also gets a login (same password).</p>
+        <div class="grid grid-3">
+          <div class="field"><label for="crOwner">Name</label><input class="input" id="crOwner" placeholder="Store manager" /></div>
+          <div class="field"><label for="crPhone">Mobile</label><input class="input mono" id="crPhone" inputmode="numeric" placeholder="9876543210" maxlength="11" /></div>
+          <div class="field"><label for="crEmail">Email (optional)</label><input class="input" id="crEmail" placeholder="store@brand.test" /></div>
+          <div class="field"><label for="crPass">Password</label><input class="input" id="crPass" type="password" autocomplete="new-password" placeholder="min 8 letters + numbers" /></div>
+        </div>
+      </div>
+
+      <div class="card card-pad mb-16">
+        <h3 class="title-md mb-8">Branches</h3>
+        <div class="stack gap-12" id="branchRows"></div>
+        <div class="row gap-8 mt-12">
+          <button class="btn btn-ghost btn-sm" id="brAdd" type="button"></button>
+        </div>
+      </div>
+
+      <p class="err-text hidden" id="crErr"></p>
+      <button class="btn btn-primary btn-lg" id="crGo" type="button"></button>
+
+      <div class="card card-pad mt-16 hidden" id="crResult">
+        <div class="row gap-8">
+          <b class="title-md" style="color:#0F6B45">Supermarket created</b>
+        </div>
+        <p class="text-dim text-sm mt-8">Share these logins with the supermarket. They sign in
+          at <span class="mono">/staff.html</span> and add their products from there.</p>
+        <div class="table-wrap mt-12"><table class="tbl" id="crLogins"></table></div>
       </div>
     </section>
 

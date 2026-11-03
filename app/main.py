@@ -143,6 +143,14 @@ def favicon():
 
 
 if WEB_DIR.exists():
+    # uploaded store logos live outside the code bundle; they get their own
+    # mount so an operator can point assets at a volume later on
+    app.mount("/logos", StaticFiles(directory=str(settings.logos_dir)), name="logos")
+    # the brand logos shipped inside the web bundle get their own prefix, so
+    # /logos/uploads can never shadow them (or vice versa)
+    brand_logos = WEB_DIR / "logos"
+    if brand_logos.exists():
+        app.mount("/brand-logos", StaticFiles(directory=str(brand_logos)), name="brand-logos")
     app.mount("/", StaticFiles(directory=str(WEB_DIR), html=True), name="web")
 
 

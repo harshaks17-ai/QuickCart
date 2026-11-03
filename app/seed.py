@@ -7,6 +7,7 @@ branches only. Scanning a barcode at a branch that does not stock it is refused.
 from __future__ import annotations
 
 import logging
+import os
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -221,18 +222,36 @@ def barcode_for(base_index: int, brand_index: int) -> str:
 def local_logo(code: str) -> str | None:
     for ext in ("png", "jpg", "ico", "webp"):
         if (Path(__file__).resolve().parents[1] / "web" / "logos" / f"{code}.{ext}").exists():
-            return f"/logos/{code}.{ext}"
+            return f"/brand-logos/{code}.{ext}"
     return None
 
 
-def seed(db: Session, with_products: bool = False) -> None:
-    """Create the store network, staff logins and offers.
+def _seed_admin(db: Session) -> None:
+    """The only data a fresh app starts with: one administrator login.
 
-    The product catalogue is NOT seeded by default: this project is a barcode
-    scanning shell and the real catalogue arrives from a supplier feed. Tests
-    that cover the scan and payment flow pass with_products=True so they still
-    have barcodes to work with.
+    Everything else — supermarkets, branches, staff logins, products, offers,
+    customers — arrives through the consoles after the database is live.
     """
+    phone = os.environ.get("ADMIN_SEED_PHONE", "9000000001")
+    email = os.environ.get("ADMIN_SEED_EMAIL", "admin@scan2go.test")
+    password = os.environ.get("ADMIN_SEED_PASSWORD", "scan2go123")
+    name = os.environ.get("ADMIN_SEED_NAME", "Scan2Go Admin")
+    db.add(
+        User(
+            role=UserRole.ADMIN,
+            email=email,
+            phone=phone,
+            full_name=name,
+            password_hash=hash_password(password),
+            is_active=True,
+        )
+    )
+    db.commit()
+    log.info("seeded admin login (%s)", phone)
+
+
+def seed(db: Session, with_products: bool = False) -> None:
+    """Full demo world. Test-only: the shipped app seeds the admin alone."""
     if db.execute(select(func.count(Store.id))).scalar_one() > 0:
         return
 
@@ -397,10 +416,15 @@ def _seed_staff(db: Session) -> None:
 
 
 def seed_if_empty() -> None:
+    """App startup: a fresh database gets exactly one admin login."""
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
-        seed(db)
+        has_admin = db.execute(
+            select(func.count(User.id)).where(User.role == UserRole.ADMIN)
+        ).scalar_one()
+        if has_admin == 0:
+            _seed_admin(db)
     finally:
         db.close()
 
@@ -408,4 +432,4 @@ def seed_if_empty() -> None:
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     seed_if_empty()
-    print("Seed complete. Demo password:", DEMO_PASSWORD)
+    print("Seed complete. Admin login:", os.environ.get("ADMIN_SEED_PHONE", "9000000001"))

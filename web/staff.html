@@ -135,6 +135,78 @@
         </div>
         <div class="table-wrap"><table class="tbl" id="invTable"></table></div>
       </div>
+      <div class="card card-pad mt-16">
+        <h3 class="title-md mb-8">Add a product to the shelf</h3>
+        <p class="text-dim text-sm mb-16">Creates the catalogue entry and stocks it at this
+          branch in one go. A barcode that already belongs to this supermarket is simply stocked;
+          one owned by another supermarket is refused.</p>
+        <div class="grid grid-3">
+          <div class="field"><label for="npBarcode">Barcode</label><input class="input mono" id="npBarcode" placeholder="8901234567890" inputmode="numeric" /></div>
+          <div class="field"><label for="npName">Product name</label><input class="input" id="npName" placeholder="Amul Butter 100 g" /></div>
+          <div class="field"><label for="npBrand">Brand</label><input class="input" id="npBrand" placeholder="Amul" /></div>
+          <div class="field"><label for="npCategory">Category</label><input class="input" id="npCategory" value="General" /></div>
+          <div class="field"><label for="npGst">GST percent</label><input class="input" id="npGst" type="number" value="5" min="0" max="28" /></div>
+          <div class="field"><label for="npUnit">Unit</label>
+            <select class="input" id="npUnit">
+              <option value="pc">Piece</option>
+              <option value="kg">Kilogram</option>
+              <option value="g">Gram</option>
+              <option value="l">Litre</option>
+              <option value="ml">Millilitre</option>
+              <option value="pack">Pack</option>
+            </select>
+          </div>
+          <div class="field"><label for="npMrp">MRP (paise)</label><input class="input" id="npMrp" type="number" value="10000" min="0" /></div>
+          <div class="field"><label for="npPrice">Shelf price (paise, blank keeps MRP)</label><input class="input" id="npPrice" type="number" min="0" placeholder="e.g. 2800 = Rs 28" /></div>
+          <div class="field"><label for="npStock">Opening stock</label><input class="input" id="npStock" type="number" value="12" min="0" /></div>
+          <div class="field"><label for="npLow">Low-stock alert at</label><input class="input" id="npLow" type="number" value="5" min="0" /></div>
+        </div>
+        <p class="err-text hidden" id="npErr"></p>
+        <button class="btn btn-primary" id="npGo" type="button"></button>
+      </div>
+    </section>
+
+    <!-- offers -->
+    <section class="panel" data-panel="offers">
+      <div class="card card-pad mb-16">
+        <h3 class="title-md mb-8">Create an offer</h3>
+        <p class="text-dim text-sm mb-16">Offers run at this branch only. Pick the discounted items
+          from your own shelf so a scan always finds the stock behind the offer.</p>
+        <div class="grid grid-3">
+          <div class="field"><label for="ofName">Offer name</label><input class="input" id="ofName" placeholder="Weekend saver" /></div>
+          <div class="field"><label for="ofType">Type</label>
+            <select class="input" id="ofType">
+              <option value="percent">Percent off</option>
+              <option value="flat">Flat amount off</option>
+              <option value="buy_x_get_y">Buy X get Y free</option>
+              <option value="combo">Combo price</option>
+            </select>
+          </div>
+          <div class="field" data-tfield="percent"><label for="ofPct">Discount percent</label><input class="input" id="ofPct" type="number" min="1" max="100" value="10" /></div>
+          <div class="field hidden" data-tfield="flat"><label for="ofFlat">Discount (paise)</label><input class="input" id="ofFlat" type="number" min="0" value="1000" placeholder="1000 = Rs 10" /></div>
+          <div class="field hidden" data-tfield="buy_x_get_y"><label for="ofBuy">Buy quantity</label><input class="input" id="ofBuy" type="number" min="1" value="3" /></div>
+          <div class="field hidden" data-tfield="buy_x_get_y"><label for="ofGet">Free quantity</label><input class="input" id="ofGet" type="number" min="1" value="1" /></div>
+          <div class="field hidden" data-tfield="combo"><label for="ofCombo">Combo price (paise)</label><input class="input" id="ofCombo" type="number" min="0" value="9000" placeholder="9000 = Rs 90" /></div>
+          <div class="field"><label for="ofMax">Discount cap (paise, optional)</label><input class="input" id="ofMax" type="number" min="0" placeholder="e.g. 5000" /></div>
+          <div class="field"><label>&nbsp;</label>
+            <div class="row gap-10" style="line-height:36px">
+              <button class="switch" id="ofStack" type="button" aria-label="Stackable with other offers"></button>
+              <span class="text-sm text-dim">Stackable</span>
+            </div>
+          </div>
+        </div>
+        <div class="field" style="margin-top:8px">
+          <label for="ofSearch">Items on the offer</label>
+          <input class="input" id="ofSearch" placeholder="Search the shelf to add items" autocomplete="off" />
+          <div class="row gap-8 wrapline mt-8 hidden" id="ofChips"></div>
+          <div class="stack gap-4 mt-8" id="ofPicker"></div>
+        </div>
+        <p class="err-text hidden" id="ofErr"></p>
+        <button class="btn btn-primary mt-8" id="ofGo" type="button"></button>
+      </div>
+      <div class="card card-pad">
+        <div class="table-wrap"><table class="tbl" id="oTable"></table></div>
+      </div>
     </section>
 
     <!-- restock -->

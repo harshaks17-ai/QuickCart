@@ -2,11 +2,13 @@
 (function () {
   "use strict";
 
-  const { $, $$, el, get, post, money, rupee, date, toast, icon, session } = S;
+  const { $, $$, el, get, post, patch, money, rupee, date, toast, icon, session } = S;
 
   const state = {
     panel: "overview",
     inventory: null,
+    offers: [],
+    offerPicks: [],
     scanner: null,
     camOn: false,
   };
@@ -16,9 +18,20 @@
     ["exit", "qr", "Exit verification"],
     ["cash", "cash", "Cash counter"],
     ["inventory", "box", "Inventory"],
+    ["offers", "tag", "Offers"],
     ["restock", "plus", "Restock"],
-    ["sales", "tag", "Sales report"],
+    ["sales", "bolt", "Sales report"],
   ];
+
+  const PANEL_SUB = {
+    overview: "Branch operations at a glance",
+    exit: "Verify the customer's exit pass",
+    cash: "Cash payments waiting to be confirmed",
+    inventory: "What is on your shelves",
+    offers: "Price promotions for this branch",
+    restock: "Receive stock and see movements",
+    sales: "The last 30 days at your branch",
+  };
 
   /* ----------------------------------------------------------------- boot */
   async function boot() {
@@ -51,8 +64,26 @@
       $("#invLow").classList.toggle("on");
       renderInventory();
     });
+    $("#npGo").addEventListener("click", addShelfProduct);
+    $("#ofGo").addEventListener("click", addOffer);
+    $("#ofType").addEventListener("change", renderOfferTypeFields);
+    $("#ofSearch").addEventListener("input", debounce(renderOfferPicker, 180));
+    $("#ofStack").addEventListener("click", () => $("#ofStack").classList.toggle("on"));
+    $("#ofChips").addEventListener("click", (e) => {
+      const btn = e.target.closest ? e.target.closest("[data-unpick]") : null;
+      if (!btn) return;
+      state.offerPicks = state.offerPicks.filter((it) => it.product_id !== btn.dataset.unpick);
+      renderOfferPicker();
+    });
 
     buildNav();
+
+    /* live view: the counter refreshes itself every 15s while the console is open */
+    setInterval(() => {
+      if ($("#app").hidden || document.visibilityState !== "visible") return;
+      if (state.panel === "overview") loadOverview(true);
+      else if (state.panel === "cash") loadCash();
+    }, 15000);
 
     if (session.access) {
       try {
@@ -75,6 +106,8 @@
     $("#cashGo").innerHTML = icon("check") + "<span>Confirm cash</span>";
     $("#rsGo").innerHTML = icon("plus") + "<span>Add to stock</span>";
     $("#btnRestock").innerHTML = icon("plus") + "<span>Restock item</span>";
+    $("#npGo").innerHTML = icon("box") + "<span>Put on the shelf</span>";
+    $("#ofGo").innerHTML = icon("tag") + "<span>Create offer</span>";
   }
 
   function buildNav() {
@@ -137,7 +170,6 @@
     $("#acctRole").textContent = "Store staff";
     $("#acctAv").textContent = ((user.full_name || user.phone || "?").trim()[0] || "?").toUpperCase();
     go("overview");
-    startCam();
     trapBack();
   }
 
@@ -173,6 +205,7 @@
     $$("[data-nav]").forEach((b) => b.classList.toggle("active", b.dataset.nav === key));
     const meta = NAV.find((n) => n[0] === key);
     $("#pTitle").textContent = meta ? meta[2] : "";
+    $("#pSub").textContent = PANEL_SUB[key] || "";
     renderPanel(key);
     window.scrollTo({ top: 0 });
   }
@@ -180,6 +213,7 @@
   function renderPanel(key) {
     if (key === "overview") return loadOverview();
     if (key === "inventory") return loadInventory();
+    if (key === "offers") return loadOffers();
     if (key === "exit") return startCam();
     if (key === "cash") return loadCash();
     if (key === "sales") return loadSales();
@@ -187,7 +221,7 @@
   }
 
   /* -------------------------------------------------------------- overview */
-  async function loadOverview() {
+  async function loadOverview(silent) {
     try {
       const [sum, top, cash] = await Promise.all([
         get("/api/staff/summary"),
@@ -215,7 +249,7 @@
 
       renderCashTable(cash);
     } catch (e) {
-      toast(e.message, "err");
+      if (!silent) toast(e.message, "err");
     }
   }
 
@@ -461,6 +495,207 @@
         Math.round((t.units_sold / max) * 100) + "%;animation-delay:" + i * 60 + "ms'></div></div></div>").join("")
         : '<p class="text-dim text-sm">No sales yet.</p>';
     } catch (e) { toast(e.message, "err"); }
+  }
+
+  /* --------------------------------------------------------------- offers */
+  /* Offers belong to the branch: the console only sells down stock it has.
+     The API locks every offer created here to the signed-in staff's branch. */
+  async function loadOffers() {
+    try {
+      if (!state.inventory) loadInventory();
+      state.offers = await get("/api/staff/offers");
+      renderOfferPicker();
+      renderOffers();
+    } catch (e) { toast(e.message, "err"); }
+  }
+
+  function offerValue(o) {
+    return o.offer_type === "percent" ? o.discount_percent + "% off"
+      : o.offer_type === "flat" ? rupee(o.discount_paise) + " off"
+        : o.offer_type === "buy_x_get_y" ? "buy " + o.buy_qty + " get " + o.get_qty + " free"
+          : "combo at " + rupee(o.combo_price_paise);
+  }
+
+  function renderOffers() {
+    const offers = state.offers || [];
+    const table = S.clear($("#oTable"));
+    table.innerHTML = "<thead><tr><th>Offer</th><th class='num'>Value</th><th>Items</th><th>Scope</th><th>State</th><th></th></tr></thead>";
+    const body = el("tbody");
+    if (!offers.length) {
+      body.innerHTML = '<tr><td colspan="6" class="text-dim center-text" style="padding:24px">No offers at this branch yet. Create the first one above.</td></tr>';
+      table.appendChild(body);
+      return;
+    }
+    const byId = {};
+    ((state.inventory && state.inventory.items) || []).forEach((i) => { byId[i.product_id] = i; });
+    offers.forEach((o) => {
+      const items = o.product_ids.length > 1
+        ? o.product_ids.length + " items: " + o.product_ids.map((pid) => byId[pid] ? byId[pid].name : "removed item").slice(0, 3).join(", ") +
+          (o.product_ids.length > 3 ? " +" + (o.product_ids.length - 3) : "")
+        : o.product_ids.length === 1
+          ? (byId[o.product_ids[0]] ? byId[o.product_ids[0]].name : "removed item")
+          : "-";
+      const tr = el("tr");
+      tr.innerHTML =
+        "<td><div class='stack'><b>" + esc(o.name) + "</b><small class='text-dim'>" +
+        esc(items) + "</small></div></td>" +
+        "<td class='num'><b>" + esc(offerValue(o)) + "</b></td>" +
+        "<td class='num'>" + o.product_ids.length + "</td>" +
+        "<td><span class='badge badge-info'>this branch</span>" + (o.is_stackable ? " <span class='badge'>stacks</span>" : "") + "</td>" +
+        "<td><span class='badge " + (o.is_active ? "badge-ok" : "badge-danger") + "'>" + (o.is_active ? "live" : "paused") + "</span></td>" +
+        "<td><div class='row-actions'><button class='btn btn-sm " + (o.is_active ? "btn-ghost" : "btn-ok") +
+        "' type='button'>" + (o.is_active ? "Pause" : "Activate") + "</button></div></td>";
+      tr.querySelector("button").addEventListener("click", () => toggleOffer(o));
+      body.appendChild(tr);
+    });
+    table.appendChild(body);
+  }
+
+  async function toggleOffer(o) {
+    try {
+      await patch("/api/staff/offers/" + o.id, {
+        name: o.name,
+        description: o.description,
+        offer_type: o.offer_type,
+        product_ids: o.product_ids,
+        branch_id: o.branch_id,
+        discount_percent: o.discount_percent,
+        discount_paise: o.discount_paise,
+        buy_qty: o.buy_qty,
+        get_qty: o.get_qty,
+        combo_price_paise: o.combo_price_paise,
+        priority: o.priority,
+        is_stackable: o.is_stackable,
+        max_discount_paise: o.max_discount_paise,
+        is_active: !o.is_active,
+      });
+      toast(o.name + (o.is_active ? " paused" : " back on"), "ok");
+      loadOffers();
+    } catch (e) { toast(e.message, "err"); }
+  }
+
+  function renderOfferTypeFields() {
+    const t = $("#ofType").value;
+    $$("[data-tfield]").forEach((f) => f.classList.toggle("hidden", f.dataset.tfield !== t));
+  }
+
+  function renderOfferPicker() {
+    renderOfferChips();
+    const host = S.clear($("#ofPicker"));
+    const inv = (state.inventory && state.inventory.items) || [];
+    if (!inv.length) {
+      if (state.offerPicks.length) return;
+      host.appendChild(el("p", { class: "text-dim text-sm", text: "Your shelf is empty — add a product below or restock first, then offers can use it." }));
+      return;
+    }
+    const q = $("#ofSearch").value.trim().toLowerCase();
+    const chosen = new Set(state.offerPicks.map((p) => p.product_id));
+    const rows = inv
+      .filter((i) => !chosen.has(i.product_id) && (!q || i.name.toLowerCase().includes(q) || i.barcode.includes(q)))
+      .slice(0, q ? 8 : 5);
+    if (!rows.length) {
+      host.appendChild(el("p", { class: "text-dim text-xs", text: q ? "Nothing on the shelf matches." : "Search the shelf above to pick offer items." }));
+      return;
+    }
+    rows.forEach((i) => {
+      const row = el("div", { class: "row between card-glass card-pad" });
+      row.innerHTML =
+        '<div class="stack gap-0"><b class="text-sm">' + esc(i.name) + "</b>" +
+        "<small class='text-dim mono'>" + esc(i.barcode) + (i.brand ? " / " + esc(i.brand) : "") + "</small></div>" +
+        '<div class="row gap-10"><span class="mono text-sm">' + rupee(i.price_paise) + "</span>" +
+        '<button class="icon-btn sm" type="button" aria-label="Add to offer">' + icon("plus") + "</button></div>";
+      row.querySelector("button").addEventListener("click", () => {
+        state.offerPicks.push(i);
+        renderOfferPicker();
+      });
+      host.appendChild(row);
+    });
+  }
+
+  function renderOfferChips() {
+    const host = $("#ofChips");
+    host.classList.toggle("hidden", !state.offerPicks.length);
+    S.clear(host).innerHTML = state.offerPicks.map((i) =>
+      '<span class="badge badge-brand" style="padding-right:6px">' + esc(i.name) +
+      '<button type="button" aria-label="Remove" data-unpick="' + esc(i.product_id) +
+      '" style="background:none;border:0;color:inherit;cursor:pointer;padding:0 2px 0 4px;line-height:1">' + icon("x") + "</button></span>").join("");
+  }
+
+  async function addOffer() {
+    const err = $("#ofErr");
+    err.classList.add("hidden");
+    const fail = (m) => { err.textContent = m; err.classList.remove("hidden"); return true; };
+    if (!state.offerPicks.length) return fail("Pick at least one shelf item for the offer.");
+    const name = $("#ofName").value.trim();
+    if (name.length < 2) return fail("Give the offer a name.");
+    const type = $("#ofType").value;
+    const payload = {
+      name: name,
+      offer_type: type,
+      product_ids: state.offerPicks.map((p) => p.product_id),
+      priority: 50,
+      is_stackable: $("#ofStack").classList.contains("on"),
+      max_discount_paise: $("#ofMax").value ? Number($("#ofMax").value) : null,
+      is_active: true,
+    };
+    if (type === "percent") {
+      payload.discount_percent = Number($("#ofPct").value || 0);
+      if (payload.discount_percent < 1) return fail("Set the discount percent between 1 and 100.");
+    } else if (type === "flat") {
+      payload.discount_paise = Number($("#ofFlat").value || 0);
+      if (payload.discount_paise < 1) return fail("Set the flat discount in paise (at least 1).");
+    } else if (type === "buy_x_get_y") {
+      payload.buy_qty = Number($("#ofBuy").value || 0);
+      payload.get_qty = Number($("#ofGet").value || 0);
+      if (payload.buy_qty < 1 || payload.get_qty < 1) return fail("Set both the buy and free quantities.");
+    } else {
+      payload.combo_price_paise = Number($("#ofCombo").value || 0);
+      payload.min_qty = 2;
+      if (payload.combo_price_paise < 1) return fail("Set the combo price in paise (at least 1).");
+    }
+    const btn = $("#ofGo");
+    btn.innerHTML = '<span class="spinner"></span><span>Creating</span>';
+    try {
+      await post("/api/staff/offers", payload);
+      toast(name + " is live at your branch", "ok", 4200);
+      $("#ofName").value = "";
+      $("#ofSearch").value = "";
+      state.offerPicks = [];
+      await loadOffers();
+    } catch (e) { fail(e.message); }
+    finally { btn.innerHTML = icon("tag") + "<span>Create offer</span>"; }
+  }
+
+  /* --------------------------------------------- add a product to the shelf */
+  async function addShelfProduct() {
+    const err = $("#npErr");
+    err.classList.add("hidden");
+    const fail = (m) => { err.textContent = m; err.classList.remove("hidden"); return true; };
+    const barcode = $("#npBarcode").value.trim();
+    const name = $("#npName").value.trim();
+    if (!barcode || !name) return fail("Barcode and product name are required.");
+    if (barcode.length < 8) return fail("Barcodes are 8 digits or more.");
+    const payload = {
+      barcode: barcode,
+      name: name,
+      brand: $("#npBrand").value.trim(),
+      category: $("#npCategory").value.trim() || "General",
+      gst_percent: Number($("#npGst").value || 5),
+      unit: $("#npUnit").value || "pc",
+      mrp_paise: Number($("#npMrp").value || 0),
+      stock_qty: Number($("#npStock").value || 0),
+      low_stock_threshold: Number($("#npLow").value || 5),
+    };
+    if ($("#npPrice").value) payload.price_paise = Number($("#npPrice").value);
+    const btn = $("#npGo");
+    btn.innerHTML = '<span class="spinner"></span><span>Listing</span>';
+    try {
+      const res = await post("/api/staff/products", payload);
+      toast(res.message || (name + " is on the shelf"), "ok", 4200);
+      $("#npBarcode").value = ""; $("#npName").value = ""; $("#npBrand").value = "";
+      await loadInventory();
+    } catch (e) { fail(e.message); }
+    finally { btn.innerHTML = icon("box") + "<span>Put on the shelf</span>"; }
   }
 
   /* ----------------------------------------------------------------- utils */

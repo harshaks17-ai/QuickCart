@@ -6,8 +6,8 @@ from fastapi import APIRouter, Query
 from pydantic import Field
 from sqlalchemy import select
 
-from app.core.deps import CurrentUser, DbSession, admin_only, admin_only
-from app.models.user import Feedback
+from app.core.deps import CurrentUser, DbSession, admin_only
+from app.models.user import Feedback, User
 from app.schemas.common import CamelBase, ORMBase
 
 router = APIRouter(prefix="/api", tags=["feedback"])
@@ -28,6 +28,12 @@ class FeedbackOut(ORMBase):
     context: str | None
     status: str
     created_at: datetime
+
+
+class FeedbackAdminOut(FeedbackOut):
+    """The admin console also sees who said it."""
+    user_name: str = ""
+    user_phone: str | None = None
 
 
 @router.post("/feedback", response_model=FeedbackOut, status_code=201)
@@ -54,7 +60,7 @@ def my_feedback(user: CurrentUser, db: DbSession):
     return [FeedbackOut.model_validate(r) for r in rows]
 
 
-@router.get("/admin/feedback", response_model=list[FeedbackOut])
+@router.get("/admin/feedback", response_model=list[FeedbackAdminOut])
 def all_feedback(
     db: DbSession,
     actor: CurrentUser,
@@ -63,11 +69,17 @@ def all_feedback(
     offset: int = Query(default=0, ge=0),
 ):
     admin_only(actor)
-    stmt = select(Feedback).order_by(Feedback.created_at.desc())
+    stmt = select(Feedback, User).join(User, Feedback.user_id == User.id).order_by(Feedback.created_at.desc())
     if status:
         stmt = stmt.where(Feedback.status == status)
-    rows = db.scalars(stmt.limit(limit).offset(offset)).all()
-    return [FeedbackOut.model_validate(r) for r in rows]
+    rows = db.execute(stmt.limit(limit).offset(offset)).all()
+    out: list[FeedbackAdminOut] = []
+    for row, user in rows:
+        item = FeedbackAdminOut.model_validate(row)
+        item.user_name = user.full_name or "Customer"
+        item.user_phone = user.phone
+        out.append(item)
+    return out
 
 
 @router.patch("/admin/feedback/{feedback_id}", response_model=FeedbackOut)

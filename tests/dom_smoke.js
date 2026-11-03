@@ -234,7 +234,7 @@ async function run(file) {
       await new Promise((r) => setTimeout(r, 800));
     }
     logs.push("staff: console visible = " + !doc.querySelector("#app").hidden);
-    for (const p of ["exit", "cash", "inventory", "restock", "sales", "overview"]) {
+    for (const p of ["exit", "cash", "inventory", "offers", "restock", "sales", "overview"]) {
       const b = doc.querySelector('.side-nav button[data-nav="' + p + '"]');
       if (b) b.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
       await new Promise((r) => setTimeout(r, 300));
@@ -262,12 +262,17 @@ async function run(file) {
       await new Promise((r) => setTimeout(r, 800));
     }
     logs.push("admin: console visible = " + !doc.querySelector("#app").hidden);
-    for (const p of ["users", "stores", "catalogue", "offers", "reports", "feedback", "overview"]) {
+    for (const p of ["overview", "users", "stores", "creator", "reports", "feedback"]) {
       const b = doc.querySelector('.side-nav button[data-nav="' + p + '"]');
       if (b) b.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
       await new Promise((r) => setTimeout(r, 300));
       logs.push("admin: panel " + p + " active = " + !!doc.querySelector('.panel[data-panel="' + p + '"].active'));
     }
+    // the catalogue and offers panels retired to the store console
+    logs.push("admin: catalogue panel gone = " + !doc.querySelector('.panel[data-panel="catalogue"]'));
+    logs.push("admin: offers panel gone = " + !doc.querySelector('.panel[data-panel="offers"]'));
+    logs.push("admin: creator submit wired = " + !!doc.querySelector("#crGo"));
+    logs.push("admin: branch rows = " + doc.querySelectorAll("#branchRows .branch-row").length);
   }
 
   dom.window.close();

@@ -348,12 +348,17 @@ def test_verify_worker_sweep_is_safe(client, admin):
 
 
 # ------------------------------------------------------------------- admin
-def test_admin_overview_and_lists(client, admin):
+def test_admin_overview_and_lists(client, admin, staff):
     ov = client.get("/api/admin/overview", headers=admin)
     assert ov.status_code == 200
     assert ov.json()["products_total"] > 20
     assert client.get("/api/admin/users", headers=admin).status_code == 200
-    assert len(client.get("/api/admin/offers", headers=admin).json()) >= 5
+    # offers moved to the store console: the branch owns its own campaigns,
+    # the admin watches the network
+    assert client.get("/api/staff/offers", headers=admin).status_code == 403
+    listed = client.get("/api/staff/offers", headers=staff)
+    assert listed.status_code == 200
+    assert len(listed.json()) >= 4  # the demo world seeds a campaign plan
     assert client.get("/api/admin/reports/sales", headers=admin).status_code == 200
 
 
@@ -383,51 +388,65 @@ def test_admin_cannot_deactivate_self(client, admin):
     assert res.status_code == 409
 
 
-def test_admin_offer_crud(client, admin):
-    products = client.get("/api/admin/products?limit=5", headers=admin).json()
-    assert products and products[0]["id"]
+def _offer_payload(o, **over):
+    body = {
+        "name": o["name"], "description": o["description"], "offer_type": o["offer_type"],
+        "product_ids": o["product_ids"], "branch_id": o["branch_id"],
+        "discount_percent": o["discount_percent"], "discount_paise": o["discount_paise"],
+        "buy_qty": o["buy_qty"], "get_qty": o["get_qty"], "combo_price_paise": o["combo_price_paise"],
+        "priority": o["priority"], "is_stackable": o["is_stackable"],
+        "max_discount_paise": o["max_discount_paise"], "is_active": o["is_active"],
+    }
+    body.update(over)
+    return body
+
+
+def test_store_offer_crud(client, staff):
+    me = client.get("/api/auth/me", headers=staff).json()
+    stocked = client.get("/api/staff/inventory", headers=staff).json()["items"]
+    assert stocked, "the demo branch must have stock before it can run an offer"
+    product_ids = [stocked[0]["product_id"]]
     created = client.post(
-        "/api/admin/offers",
+        "/api/staff/offers",
         json={
-            "name": "Unit Test Offer",
-            "description": "",
-            "offer_type": "percent",
-            "product_ids": [products[0]["id"]],
-            "discount_percent": 5,
-            "discount_paise": 0,
-            "buy_qty": 0,
-            "get_qty": 0,
-            "combo_price_paise": 0,
-            "priority": 90,
-            "is_stackable": False,
-            "max_discount_paise": None,
-            "is_active": False,
+            "name": "Store Test Offer", "description": "", "offer_type": "percent",
+            "product_ids": product_ids, "discount_percent": 5, "discount_paise": 0,
+            "buy_qty": 0, "get_qty": 0, "combo_price_paise": 0, "priority": 90,
+            "is_stackable": False, "max_discount_paise": None, "is_active": False,
         },
-        headers=admin,
+        headers=staff,
     )
     assert created.status_code == 201, created.text
-    assert created.json()["product_ids"] == [products[0]["id"]]
+    body = created.json()
+    assert body["product_ids"] == product_ids
+    assert body["branch_id"] == me["branch_id"]  # always locked to own branch
 
-    listed = client.get("/api/admin/offers", headers=admin).json()
-    assert any(o["name"] == "Unit Test Offer" for o in listed)
+    listed = client.get("/api/staff/offers", headers=staff).json()
+    assert any(o["name"] == "Store Test Offer" for o in listed)
 
     toggled = client.patch(
-        f"/api/admin/offers/{created.json()['id']}",
-        json=dict(
-            name="Unit Test Offer", description="", offer_type="percent",
-            product_ids=[products[0]["id"]], branch_id=None, discount_percent=5,
-            discount_paise=0, buy_qty=0, get_qty=0, combo_price_paise=0,
-            priority=90, is_stackable=False, max_discount_paise=None, is_active=True,
-        ),
-        headers=admin,
+        f"/api/staff/offers/{body['id']}",
+        json=_offer_payload(body, is_active=True),
+        headers=staff,
     )
     assert toggled.status_code == 200
     assert toggled.json()["is_active"] is True
 
+    # demo-seeded offers are global (branch_id NULL): readable here, never
+    # editable from a branch console
+    globals_ = [o for o in listed if o["branch_id"] is None]
+    if globals_:
+        locked = client.patch(
+            f"/api/staff/offers/{globals_[0]['id']}",
+            json=_offer_payload(globals_[0], is_active=True),
+            headers=staff,
+        )
+        assert locked.status_code == 409
 
-def test_admin_offer_rejects_unknown_product(client, admin):
+
+def test_store_offer_rejects_unstocked_product(client, staff):
     res = client.post(
-        "/api/admin/offers",
+        "/api/staff/offers",
         json={
             "name": "Bad", "description": "", "offer_type": "percent",
             "product_ids": ["00000000-0000-0000-0000-000000000000"],
@@ -435,9 +454,10 @@ def test_admin_offer_rejects_unknown_product(client, admin):
             "combo_price_paise": 0, "priority": 90, "is_stackable": False,
             "max_discount_paise": None, "is_active": True,
         },
-        headers=admin,
+        headers=staff,
     )
     assert res.status_code == 404
+    assert res.json()["error"]["code"] == "product_missing"
 
 
 # ------------------------------------------------------------ isolation
@@ -445,6 +465,16 @@ def test_role_isolation(client, customer, staff):
     assert client.get("/api/admin/overview", headers=customer).status_code == 403
     assert client.get("/api/admin/users", headers=staff).status_code == 403
     assert client.get("/api/staff/inventory", headers=customer).status_code == 403
+    assert client.post(
+        "/api/staff/offers",
+        json={"name": "Nope", "offer_type": "percent", "product_ids": ["x"]},
+        headers=customer,
+    ).status_code == 403
+    assert client.post(
+        "/api/staff/products",
+        json={"barcode": "8900000000001", "name": "Nope"},
+        headers=customer,
+    ).status_code == 403
     assert client.get("/api/cart").status_code == 401
     assert client.post("/api/auth/login", json={"identifier": "a@b.c", "password": "x"}).status_code in (401, 422)
 
@@ -459,3 +489,183 @@ def test_other_customer_cannot_read_bill(client, customer):
     auth = {"Authorization": "Bearer " + other["access_token"]}
     res = client.get(f"/api/orders/{body['order']['order_id']}", headers=auth)
     assert res.status_code == 403
+
+
+# ------------------------------------------------------- supermarkets & logos
+PNG_BYTES = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01"
+    b"\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+
+
+def test_logo_upload_validates_magic_bytes(client, admin):
+    # a text file wearing a .png name is refused: the bytes decide
+    bad = client.post(
+        "/api/admin/uploads/logo",
+        files={"file": ("logo.png", b"MZ not an image at all", "image/png")},
+        headers=admin,
+    )
+    assert bad.status_code == 422
+    assert bad.json()["error"]["code"] == "validation_error"
+
+    ok = client.post(
+        "/api/admin/uploads/logo",
+        files={"file": ("logo.png", PNG_BYTES, "image/png")},
+        headers=admin,
+    )
+    assert ok.status_code == 200, ok.text
+    url = ok.json()["url"]
+    assert url.startswith("/logos/") and url.endswith(".png")
+
+    # the logo is public: the customer app loads it without a token
+    assert client.get(url).status_code == 200
+
+
+def test_supermarket_creator_flow(client, admin):
+    logo = client.post(
+        "/api/admin/uploads/logo",
+        files={"file": ("fm.png", PNG_BYTES, "image/png")},
+        headers=admin,
+    ).json()["url"]
+
+    payload = {
+        "name": "FreshMart", "code": "FM", "logo_text": "FM",
+        "tagline": "Everyday low price", "accent": "#FF5A1F", "ink": "#14181F",
+        "emblem": "basket", "logo_url": logo,
+        "login": {
+            "full_name": "Meera Rao", "phone": "9110000001",
+            "email": "fresh@scan2go.test", "password": "strongpass1",
+        },
+        "branches": [
+            {"name": "FreshMart Gandhinagar", "code": "FM-AHM-01", "city": "Ahmedabad",
+             "address": "Sarkhej Road", "gstin": "24AAECS1234F1Z5"},
+            {"name": "FreshMart Satellite", "code": "FM-AHM-02", "city": "Ahmedabad",
+             "address": "Jodhpur Cross", "gstin": "24AAECS1234F1Z6"},
+        ],
+    }
+    made = client.post("/api/admin/supermarkets", json=payload, headers=admin)
+    assert made.status_code == 201, made.text
+    out = made.json()
+    assert out["store"]["logo_url"] == logo
+    assert out["branch_count"] == 2
+    assert out["logins"][0]["phone"] == "9110000001"
+
+    # the dashboard login signs straight into the store console
+    login = client.post("/api/auth/login", json={"identifier": "9110000001", "password": "strongpass1"})
+    assert login.status_code == 200
+    assert login.json()["user"]["role"] == "store"
+
+    # the second branch went live without a login: the admin hands it one later
+    stores = client.get("/api/admin/stores", headers=admin).json()
+    fm = next(s for s in stores if s["code"] == "FM")
+    b2 = next(b for b in fm["branches"] if b["code"] == "FM-AHM-02")
+    extra = client.post(
+        "/api/admin/staff",
+        json={"branch_id": b2["id"], "full_name": "Karan Rao", "phone": "9110000002", "password": "strongpass1"},
+        headers=admin,
+    )
+    assert extra.status_code == 201, extra.text
+    staff2 = client.post("/api/auth/login", json={"identifier": "9110000002", "password": "strongpass1"})
+    assert staff2.status_code == 200
+    me2 = client.get("/api/auth/me", headers={"Authorization": "Bearer " + staff2.json()["access_token"]}).json()
+    assert me2["branch_name"] == "FreshMart Satellite"
+    assert me2["branch_id"] != login.json()["user"]["branch_id"]
+
+    # the branch starts empty: no shelf, no offers
+    empty_stock = client.get("/api/staff/inventory", headers={"Authorization": "Bearer " + staff2.json()["access_token"]})
+    assert empty_stock.status_code == 200
+    assert empty_stock.json()["total_skus"] == 0
+
+    # short codes are unique: a second FreshMart is refused
+    dup = dict(payload)
+    dup["login"] = dict(payload["login"], phone="9110000003")
+    dupe = client.post("/api/admin/supermarkets", json=dup, headers=admin)
+    assert dupe.status_code == 409
+    assert dupe.json()["error"]["code"] == "code_taken"
+
+    # no branch may reuse a code either
+    clash = dict(payload)
+    clash["code"] = "FR"
+    clash["login"] = dict(payload["login"], phone="9110000004")
+    clashing = client.post("/api/admin/supermarkets", json=clash, headers=admin)
+    assert clashing.status_code == 409
+
+    # non-admins cannot create supermarkets
+    staff_headers = client.post("/api/auth/login", json={"identifier": "store@scan2go.test", "password": "scan2go123"})
+    assert client.post(
+        "/api/admin/supermarkets", json=payload,
+        headers={"Authorization": "Bearer " + staff_headers.json()["access_token"]},
+    ).status_code == 403
+
+
+def test_store_adds_product_and_runs_offer(client, staff, customer):
+    me = client.get("/api/auth/me", headers=staff).json()
+    listing = client.post(
+        "/api/staff/products",
+        json={
+            "barcode": "8900000000199", "name": "Tata Salt 1 kg", "brand": "Tata",
+            "category": "Staples", "gst_percent": 5, "unit": "kg", "mrp_paise": 2700,
+            "price_paise": 2600, "stock_qty": 40, "low_stock_threshold": 6,
+        },
+        headers=staff,
+    )
+    assert listing.status_code == 201, listing.text
+    assert listing.json()["barcode"] == "8900000000199"
+
+    inv = client.get("/api/staff/inventory", headers=staff).json()
+    row = next(i for i in inv["items"] if i["barcode"] == "8900000000199")
+    assert row["price_paise"] == 2600
+
+    # listing the same brand barcode again just restocks the shelf
+    again = client.post(
+        "/api/staff/products",
+        json={
+            "barcode": "8900000000199", "name": "Tata Salt 1 kg", "brand": "Tata",
+            "category": "Staples", "gst_percent": 5, "unit": "kg",
+            "mrp_paise": 2700, "stock_qty": 5, "low_stock_threshold": 6,
+        },
+        headers=staff,
+    )
+    assert again.status_code == 201, again.text
+    assert again.json()["stock_qty"] == 45
+
+    # a barcode owned by another supermarket is refused
+    other_branch = next(
+        b for s in client.get("/api/stores").json() for b in s["branches"] if b["id"] != me["branch_id"]
+    )
+    foreign = client.get(
+        f"/api/products/search?branch_id={other_branch['id']}&q=&limit=1", headers=customer
+    ).json()["items"][0]
+    res = client.post(
+        "/api/staff/products",
+        json={
+            "barcode": foreign["barcode"], "name": foreign["name"],
+            "gst_percent": 5, "unit": "pc", "mrp_paise": 2000, "stock_qty": 4,
+        },
+        headers=staff,
+    )
+    assert res.status_code == 409
+    assert res.json()["error"]["code"] == "barcode_taken"
+
+    # and the fresh shelf stock can go on the branch's first offer
+    offer = client.post(
+        "/api/staff/offers",
+        json=_offer_payload(
+            {"name": "Salt Saver", "description": "", "offer_type": "percent",
+             "product_ids": [row["product_id"]], "branch_id": None,
+             "discount_percent": 8, "discount_paise": 0, "buy_qty": 0, "get_qty": 0,
+             "combo_price_paise": 0, "priority": 60, "is_stackable": False,
+             "max_discount_paise": None, "is_active": True},
+        ),
+        headers=staff,
+    )
+    assert offer.status_code == 201, offer.text
+    assert offer.json()["branch_id"] == me["branch_id"]
+
+    # the customer scanning the discounted item should see the discount
+    client.post("/api/cart/select-branch", json={"branch_id": me["branch_id"]}, headers=customer)
+    client.post("/api/cart/items", json={"barcode": "8900000000199", "qty": 2}, headers=customer)
+    cart = client.get("/api/cart", headers=customer).json()
+    assert cart["discount_total_paise"] > 0
+    assert any(o["name"] == "Salt Saver" for o in cart["applied_offers"])

@@ -28,9 +28,28 @@
   };
 
   /* ================================================================ splash */
+  /* First visit plays the full intro (tile pops, ring draws, bars grow,
+     beam sweeps, wordmark rises). Repeat visits show the finished logo
+     straight away and only keep the beam moving. Tapping the logo replays. */
   function runSplash() {
-    $("#splashMark").innerHTML = S.logo({ id: "sp", accent: "#FF5A1F", accent2: "#0E8F8F" });
-    $("#authMark").innerHTML = S.logo({ id: "au", accent: "#FF5A1F", accent2: "#0E8F8F", spin: false });
+    let seen = false;
+    try { seen = localStorage.getItem("qc-intro-seen") === "1"; } catch (e) { /* private mode */ }
+    if (!seen) {
+      try { localStorage.setItem("qc-intro-seen", "1"); } catch (e) { /* ignore */ }
+    }
+
+    $("#splashMark").innerHTML = seen
+      ? S.logo({ id: "sp", spin: false })
+      : S.logo({ id: "sp", anim: true });
+    $("#authMark").innerHTML = S.logo({ id: "au", spin: false });
+
+    const splash = $("#splash");
+    splash.classList.toggle("seen", seen);
+    $("#splashMark").addEventListener("click", () => {
+      try { localStorage.removeItem("qc-intro-seen"); } catch (e) { /* ignore */ }
+      location.reload();
+    });
+
     const steps = ["Waking the scanners", "Loading store catalogue", "Securing the payment line", "Ready"];
     let i = 0;
     const tick = setInterval(() => {
@@ -41,12 +60,11 @@
     return new Promise((resolve) => {
       setTimeout(() => {
         clearInterval(tick);
-        const splash = $("#splash");
         splash.classList.add("done");
         // take it out of the layout once faded, otherwise its animated bar can
         // leave a couple of phantom pixels of horizontal scroll behind
         setTimeout(() => { splash.style.display = "none"; resolve(); }, 520);
-      }, 1900);
+      }, seen ? 1000 : 2800);
     });
   }
 
@@ -279,7 +297,7 @@
         const btn = el("button", {
           class: "star", type: "button", "data-star": i,
           "aria-label": i + " star" + (i > 1 ? "s" : ""),
-          html: icon("star"),
+          html: icon("starO"),
         });
         btn.addEventListener("click", () => setRating(i));
         rating.appendChild(btn);

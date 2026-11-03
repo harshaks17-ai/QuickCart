@@ -50,6 +50,8 @@ class Settings(BaseSettings):
 
     storage_dir: Path = BASE_DIR / "storage"
 
+    max_logo_bytes: int = 2 * 1024 * 1024
+
     @property
     def google_enabled(self) -> bool:
         return bool(self.google_client_id)
@@ -88,9 +90,14 @@ class Settings(BaseSettings):
     def bills_dir(self) -> Path:
         return self.storage_dir / "bills"
 
+    @property
+    def logos_dir(self) -> Path:
+        return self.storage_dir / "logos"
+
     def ensure_dirs(self) -> None:
         self.storage_dir.mkdir(parents=True, exist_ok=True)
         self.bills_dir.mkdir(parents=True, exist_ok=True)
+        self.logos_dir.mkdir(parents=True, exist_ok=True)
 
 
 @lru_cache

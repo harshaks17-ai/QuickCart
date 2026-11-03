@@ -7,7 +7,7 @@
 
 /* ----------------------------------------------------------------- logo */
 .splash-mark, .auth-mark { display: grid; place-items: center; }
-.splash-mark { width: 132px; height: 132px; }
+.splash-mark { width: 150px; height: 150px; overflow: visible; }
 .splash-mark svg { width: 100%; height: 100%; filter: drop-shadow(0 18px 32px rgba(20, 24, 31, .22)); }
 .auth-mark { width: 62px; height: 62px; }
 .auth-mark svg { width: 100%; height: 100%; }
@@ -25,16 +25,55 @@
     radial-gradient(900px 560px at 84% 12%, #E4F6F4 0%, transparent 62%),
     linear-gradient(180deg, #FDFCFA, #F1EDE6);
   transition: opacity .5s var(--ease-in-out), transform .6s var(--ease-in-out), visibility .5s;
+  /* the splash is a brand moment, not a blocker: taps land on the page below */
+  pointer-events: none;
 }
 .splash.done { opacity: 0; visibility: hidden; pointer-events: none; }
+/* the logo itself is the replay control */
+.splash-mark { pointer-events: auto; cursor: pointer; }
 
 .splash-inner { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 20px; max-width: 100%; min-width: 0; }
 
-.splash-mark { animation: markIn 1s var(--ease-spring) both; }
-@keyframes markIn {
-  from { opacity: 0; transform: translateY(26px) scale(.6) rotate(-18deg); }
-  to { opacity: 1; transform: none; }
+/* --- intro choreography (first visit) ---------------------------------
+   1 tile pops in  2 ring draws  3 bars grow one by one
+   4 scan beam sweeps (loops)  5 wordmark rises  6 loader loops        */
+.splash-mark svg .stile { transform-origin: 60px 60px; animation: sTilePop .6s cubic-bezier(.2,.9,.3,1.3) both; }
+@keyframes sTilePop {
+  from { transform: scale(.6); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
 }
+.splash-mark svg .sring {
+  stroke-dasharray: 190;
+  stroke-dashoffset: 190;
+  animation: sDraw .8s ease-out .4s forwards;
+}
+.splash-mark svg .stail {
+  stroke-dasharray: 30;
+  stroke-dashoffset: 30;
+  animation: sDraw .4s ease-out 1.1s forwards;
+}
+@keyframes sDraw { to { stroke-dashoffset: 0; } }
+.splash-mark svg .sbar {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  transform: scaleY(0);
+  animation: sBarGrow .35s ease-out forwards;
+}
+.splash-mark svg .sbar:nth-of-type(1) { animation-delay: .7s; }
+.splash-mark svg .sbar:nth-of-type(2) { animation-delay: .78s; }
+.splash-mark svg .sbar:nth-of-type(3) { animation-delay: .86s; }
+.splash-mark svg .sbar:nth-of-type(4) { animation-delay: .94s; }
+.splash-mark svg .sbar:nth-of-type(5) { animation-delay: 1.02s; }
+.splash-mark svg .sbar:nth-of-type(6) { animation-delay: 1.1s; }
+@keyframes sBarGrow { to { transform: scaleY(1); } }
+.splash-mark svg .sscan { animation: sSweep 1.8s ease-in-out 1.6s infinite; }
+
+/* repeat visits: the finished logo straight away, only the beam moves */
+.splash.seen .splash-mark svg .stile { animation: none; }
+.splash.seen .splash-mark svg .sring { stroke-dashoffset: 0; animation: none; }
+.splash.seen .splash-mark svg .stail { stroke-dashoffset: 0; animation: none; }
+.splash.seen .splash-mark svg .sbar { transform: scaleY(1); animation: none; }
+.splash.seen .splash-mark svg .sscan { animation: sSweep 1.8s ease-in-out infinite; }
 
 .splash-word {
   font-family: var(--font-display);
@@ -43,7 +82,7 @@
   letter-spacing: -.05em;
   display: flex;
   gap: 1px;
-  animation: wordIn .8s var(--ease-spring) .28s both;
+  animation: wordIn .6s var(--ease-spring) 1.5s both;
 }
 .splash-word .sw-a { color: var(--ink-900); }
 .splash-word .sw-b { color: var(--signal); }
@@ -56,30 +95,31 @@
   font-size: 14px;
   color: var(--ink-400);
   font-weight: 500;
-  animation: wordIn .8s var(--ease-spring) .42s both;
+  animation: wordIn .8s var(--ease-spring) 1.55s both;
 }
 
 .splash-bar {
-  width: 190px;
+  width: 140px;
   height: 4px;
   margin-top: 22px;
-  border-radius: 3px;
+  border-radius: 4px;
   background: rgba(20, 24, 31, .08);
   overflow: hidden;
-  animation: wordIn .8s var(--ease-spring) .52s both;
+  animation: sFadeIn .4s ease-out 1.9s both;
 }
 .splash-bar i {
   display: block;
   height: 100%;
   width: 40%;
-  border-radius: 3px;
-  background: linear-gradient(90deg, var(--signal), var(--teal));
-  animation: loadBar 1.5s var(--ease-in-out) infinite;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #FF8A4C, #FF4D0F);
+  animation: loadBar 1.4s var(--ease-in-out) 1.9s infinite;
 }
 @keyframes loadBar {
   0% { transform: translateX(-110%); }
   100% { transform: translateX(320%); }
 }
+@keyframes sFadeIn { to { opacity: 1; } }
 
 .splash-step {
   font-size: 11px;
@@ -88,8 +128,15 @@
   color: var(--ink-300);
   font-weight: 700;
   margin-top: 12px;
-  animation: wordIn .8s var(--ease-spring) .6s both;
+  animation: sFadeIn .4s ease-out 1.9s both;
 }
+
+/* repeat visits skip the intro entirely */
+.splash.seen .splash-word { animation: none; opacity: 1; transform: none; }
+.splash.seen .splash-line { animation: none; opacity: 1; transform: none; }
+.splash.seen .splash-bar { animation: none; opacity: 1; }
+.splash.seen .splash-bar i { animation-delay: 0s; }
+.splash.seen .splash-step { animation: none; opacity: 1; }
 
 .splash-veil {
   position: absolute;

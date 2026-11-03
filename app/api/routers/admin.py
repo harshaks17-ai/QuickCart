@@ -1,35 +1,39 @@
 from __future__ import annotations
 
-from datetime import datetime
+import uuid
+from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy import delete, func, or_, select, update
+from fastapi import APIRouter, Depends, File, Query, UploadFile
+from sqlalchemy import func, or_, select, update
 
+from app.core.config import settings
 from app.core.deps import CurrentUser, DbSession, admin_only
 from app.core.errors import Conflict, NotFound, ValidationFailed
 from app.core.security import hash_password
 from app.models.catalog import Branch, BranchProduct, Product, StockMovement, Store
-from app.models.enums import CartStatus, OrderStatus, StockReason, UserRole
-from app.models.offer import Offer, OfferProduct
+from app.models.enums import CartStatus, OrderStatus, UserRole
 from app.models.order import Order, OrderItem
 from app.models.user import RefreshToken, User
 from app.schemas.admin import (
     AdminOverview,
     AdminUserList,
     BranchCreate,
-    OfferCreate,
-    OfferOut,
-    ProductCreate,
-    ProductOut,
-    ProductUpdate,
-    StoreCreate,
+    LogoUploadOut,
+    LoginOut,
+    StoreProductRequest,
+    StaffCreate,
+    StoreOutBrief,
+    SupermarketCreatedOut,
+    SupermarketCreate,
     UserAdminOut,
     UserAdminUpdate,
 )
 from app.schemas.shop import BranchOut, SalesReport, StoreOut, TopSeller
-from app.services.catalog import offer_products
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(admin_only)])
+
+# The store console owns the catalogue and offers now; the admin's job is to
+# bring supermarkets into existence and keep the network healthy.
 
 
 @router.get("/overview", response_model=AdminOverview)
@@ -137,37 +141,29 @@ def update_user(user_id: str, payload: UserAdminUpdate, db: DbSession, actor: Cu
 
 
 # ------------------------------------------------------------------ stores
+def _store_payload(db, store: Store) -> StoreOut:
+    branches = db.scalars(
+        select(Branch).where(Branch.store_id == store.id).order_by(Branch.city, Branch.name)
+    ).all()
+    return StoreOut(
+        id=store.id,
+        name=store.name,
+        code=store.code,
+        logo_text=store.logo_text,
+        tagline=store.tagline,
+        accent=store.accent,
+        ink=store.ink,
+        emblem=store.emblem,
+        logo_url=store.logo_url,
+        is_active=store.is_active,
+        branches=[BranchOut.model_validate(b) for b in branches],
+    )
+
+
 @router.get("/stores", response_model=list[StoreOut])
 def list_stores(db: DbSession):
     rows = db.scalars(select(Store).order_by(Store.name)).all()
-    out: list[StoreOut] = []
-    for store in rows:
-        branches = db.scalars(select(Branch).where(Branch.store_id == store.id)).all()
-        out.append(
-StoreOut(
-                id=store.id,
-                tagline=store.tagline,
-                accent=store.accent,
-                ink=store.ink,
-                name=store.name,
-                code=store.code,
-                logo_text=store.logo_text,
-                is_active=store.is_active,
-                branches=[BranchOut.model_validate(b) for b in branches],
-            )
-        )
-    return out
-
-
-@router.post("/stores", response_model=StoreOut, status_code=201)
-def create_store(payload: StoreCreate, db: DbSession):
-    if db.scalars(select(Store).where(Store.code == payload.code)).first():
-        raise Conflict("Store code already used.", code="code_taken")
-    store = Store(**payload.model_dump())
-    db.add(store)
-    db.commit()
-    return StoreOut(id=store.id, name=store.name, code=store.code, logo_text=store.logo_text,
-                    tagline=store.tagline, accent=store.accent, ink=store.ink, is_active=True, branches=[])
+    return [_store_payload(db, store) for store in rows]
 
 
 @router.patch("/stores/{store_id}")
@@ -181,26 +177,8 @@ def update_store(store_id: str, payload: dict, db: DbSession):
         store.name = str(payload["name"])[:120]
     if "tagline" in payload:
         store.tagline = str(payload["tagline"] or "")[:120]
-    if "logo_url" in payload:
-        raw = str(payload["logo_url"] or "").strip()
-        if raw and not (raw.startswith("http://") or raw.startswith("https://") or raw.startswith("/")):
-            raise ValidationFailed("Logo must be an http(s) URL or a path that starts with /.")
-        store.logo_url = raw or None
     db.commit()
-    return {"ok": True, "is_active": store.is_active, "logo_url": store.logo_url}
-
-
-@router.post("/branches", response_model=BranchOut, status_code=201)
-def create_branch(payload: BranchCreate, db: DbSession):
-    store = db.get(Store, payload.store_id)
-    if store is None:
-        raise NotFound("Store not found.", code="store_missing")
-    if db.scalars(select(Branch).where(Branch.code == payload.code)).first():
-        raise Conflict("Branch code already used.", code="code_taken")
-    branch = Branch(store_id=store.id, **{k: v for k, v in payload.model_dump().items() if k != "store_id"})
-    db.add(branch)
-    db.commit()
-    return BranchOut.model_validate(branch)
+    return {"ok": True, "is_active": store.is_active}
 
 
 @router.patch("/branches/{branch_id}")
@@ -217,144 +195,162 @@ def update_branch(branch_id: str, payload: dict, db: DbSession):
     return {"ok": True, "is_active": branch.is_active}
 
 
-# --------------------------------------------------------------- catalogue
-@router.get("/products", response_model=list[ProductOut])
-def list_products(
-    db: DbSession,
-    q: str = Query(default="", max_length=64),
-    supermarket_id: str | None = None,
-    limit: int = Query(default=300, ge=1, le=1000),
-):
-    stmt = select(Product).join(Store, Product.supermarket_id == Store.id).order_by(Store.name, Product.name)
-    if supermarket_id:
-        stmt = stmt.where(Product.supermarket_id == supermarket_id)
-    if q:
-        like = f"%{q.lower()}%"
-        stmt = stmt.where(or_(func.lower(Product.name).like(like), Product.barcode.like(q)))
-    rows = db.scalars(stmt).all()
-    names = {s.id: s.name for s in db.scalars(select(Store)).all()}
-    return [
-        ProductOut(
-            id=p.id, supermarket_id=p.supermarket_id, barcode=p.barcode, name=p.name, brand=p.brand,
-            category=p.category, hsn_code=p.hsn_code, gst_percent=p.gst_percent, unit=p.unit,
-            mrp_paise=p.mrp_paise, image_hue=p.image_hue, is_active=p.is_active,
-            supermarket_name=names.get(p.supermarket_id),
+# ------------------------------------------------------------------ uploads
+def _sniff_image(data: bytes) -> str | None:
+    """Return the extension if the bytes really are png/jpeg/webp, else None."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if data[:4] == b"RIFF" and len(data) >= 12 and data[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+
+@router.post("/uploads/logo", response_model=LogoUploadOut)
+def upload_logo(file: UploadFile = File(...)):
+    """Accept a store logo image and return the public URL it will live at."""
+    data = file.file.read(settings.max_logo_bytes + 1)
+    if len(data) > settings.max_logo_bytes:
+        raise ValidationFailed("Logo must be 2 MB or smaller.")
+    if not data:
+        raise ValidationFailed("Choose a logo file first.")
+    ext = _sniff_image(data)
+    if ext is None:
+        raise ValidationFailed("Only PNG, JPG or WebP images are accepted.")
+    name = f"{uuid.uuid4().hex[:16]}{ext}"
+    path = settings.logos_dir / name
+    path.write_bytes(data)
+    return LogoUploadOut(url=f"/logos/{name}")
+
+
+# ------------------------------------------------------- new supermarket
+def _new_login(
+    db,
+    role: UserRole,
+    full_name: str,
+    phone: str | None,
+    email: str | None,
+    password: str,
+    branch_id: str,
+) -> User:
+    if phone and db.scalars(select(User).where(User.phone == phone)).first():
+        raise Conflict("That mobile number already has an account.", code="phone_taken")
+    if email and db.scalars(select(User).where(User.email == email)).first():
+        raise Conflict("That email already has an account.", code="email_taken")
+    user = User(
+        role=role,
+        email=email,
+        phone=phone,
+        full_name=full_name,
+        password_hash=hash_password(password),
+        is_active=True,
+        branch_id=branch_id,
+    )
+    db.add(user)
+    return user
+
+
+@router.post("/supermarkets", response_model=SupermarketCreatedOut, status_code=201)
+def create_supermarket(payload: SupermarketCreate, db: DbSession):
+    """Create a supermarket with its branches and its dashboard login(s).
+
+    The main login from the form lands on the first branch. Other branches may
+    carry their own staff mobile — they get a login with the same password.
+    """
+    if db.scalars(select(Store).where(Store.code == payload.code.upper())).first():
+        raise Conflict("This short code is already used by another supermarket.", code="code_taken")
+    branch_codes = {b.code.upper() for b in payload.branches}
+    if len(branch_codes) != len(payload.branches):
+        raise ValidationFailed("Two branches in this form share the same short code.")
+    clash = db.scalars(select(Branch).where(Branch.code.in_(branch_codes))).first()
+    if clash is not None:
+        raise Conflict(f"Branch code {clash.code} is already used.", code="code_taken")
+
+    store = Store(
+        name=payload.name.strip(),
+        code=payload.code.upper(),
+        logo_text=(payload.logo_text or payload.name[:2]).strip().upper(),
+        tagline=payload.tagline.strip(),
+        accent=payload.accent,
+        ink=payload.ink,
+        emblem=payload.emblem,
+        logo_url=payload.logo_url,
+    )
+    db.add(store)
+    db.flush()
+
+    logins: list[LoginOut] = []
+    main_branch = None
+    for i, spec in enumerate(payload.branches):
+        branch = Branch(
+            store_id=store.id,
+            name=spec.name.strip(),
+            code=spec.code.upper(),
+            address=spec.address.strip(),
+            city=spec.city.strip(),
+            pincode=spec.pincode.strip(),
+            phone=spec.phone.strip(),
+            gstin=spec.gstin.strip(),
+            counter_count=1,
         )
-        for p in rows
-    ]
+        db.add(branch)
+        db.flush()
+        extra_email = (spec.staff_email or "").strip().lower() or None
+        if i == 0:
+            login = _new_login(
+                db, UserRole.STORE,
+                payload.login.full_name.strip(),
+                payload.login.phone,
+                payload.login.email,
+                payload.login.password,
+                branch.id,
+            )
+            logins.append(
+                LoginOut(full_name=login.full_name, phone=login.phone, email=login.email, branch=branch.name)
+            )
+        elif spec.staff_phone:
+            login = _new_login(
+                db, UserRole.STORE,
+                f"{spec.name.strip()} Staff",
+                spec.staff_phone,
+                extra_email,
+                payload.login.password,
+                branch.id,
+            )
+            logins.append(
+                LoginOut(full_name=login.full_name, phone=login.phone, email=login.email, branch=branch.name)
+            )
 
-
-@router.post("/products", status_code=201)
-def create_product(payload: ProductCreate, db: DbSession):
-    store = db.get(Store, payload.supermarket_id) if payload.supermarket_id else None
-    if store is None:
-        raise NotFound("Pick the supermarket this product belongs to.", code="supermarket_missing")
-    if db.scalars(select(Product).where(Product.barcode == payload.barcode)).first():
-        raise Conflict("Barcode already exists in the catalogue.", code="barcode_taken")
-    data = payload.model_dump()
-    data.pop("supermarket_id", None)
-    product = Product(supermarket_id=store.id, **data)
-    db.add(product)
     db.commit()
-    return {"ok": True, "product_id": product.id, "barcode": product.barcode, "supermarket": store.name}
+    return SupermarketCreatedOut(
+        store=StoreOutBrief(id=store.id, name=store.name, code=store.code, logo_url=store.logo_url),
+        branch_count=len(payload.branches),
+        logins=logins,
+    )
 
 
-@router.patch("/products/{product_id}")
-def update_product(product_id: str, payload: ProductUpdate, db: DbSession):
-    product = db.get(Product, product_id)
-    if product is None:
-        raise NotFound("Product not found.", code="product_missing")
-    for key, value in payload.model_dump(exclude_none=True).items():
-        setattr(product, key, value)
-    db.commit()
-    return {"ok": True}
-
-
-@router.post("/products/{product_id}/list", status_code=201)
-def list_product_at_branch(product_id: str, payload: dict, db: DbSession):
-    """The supermarket dashboard stocks an item at one of its own branches."""
-    product = db.get(Product, product_id)
-    branch = db.get(Branch, payload.get("branch_id")) if payload.get("branch_id") else None
-    if product is None:
-        raise NotFound("Product not found.", code="product_missing")
+@router.post("/staff", response_model=LoginOut, status_code=201)
+def create_staff_login(payload: StaffCreate, db: DbSession):
+    """One more store login at any branch (Staff panel of the console)."""
+    branch = db.get(Branch, payload.branch_id)
     if branch is None:
         raise NotFound("Branch not found.", code="branch_missing")
-    if branch.store_id != product.supermarket_id:
-        raise Conflict("That branch belongs to another supermarket.", code="wrong_supermarket")
-    price = int(payload.get("price_paise", product.mrp_paise))
-    qty = int(payload.get("stock_qty", 0))
-    bp = db.scalars(
-        select(BranchProduct).where(BranchProduct.branch_id == branch.id, BranchProduct.product_id == product.id)
-    ).first()
-    if bp is None:
-        bp = BranchProduct(branch_id=branch.id, product_id=product.id, price_paise=price, stock_qty=qty)
-        db.add(bp)
-    else:
-        bp.price_paise = price
-        bp.stock_qty += qty
+    user = _new_login(
+        db, UserRole.STORE,
+        payload.full_name.strip(),
+        payload.phone,
+        (payload.email or "").strip().lower() or None,
+        payload.password,
+        branch.id,
+    )
     db.commit()
-    return {"ok": True, "branch_id": branch.id, "price_paise": bp.price_paise, "stock_qty": bp.stock_qty}
-
-
-# ------------------------------------------------------------------ offers
-@router.get("/offers", response_model=list[OfferOut])
-def list_offers(db: DbSession):
-    rows = db.scalars(select(Offer).order_by(Offer.priority, Offer.name)).all()
-    out: list[OfferOut] = []
-    for offer in rows:
-        item = OfferOut.model_validate(offer)
-        item.offer_type = offer.offer_type.value
-        item.product_ids = offer_products(db, offer.id)
-        out.append(item)
-    return out
-
-
-@router.post("/offers", response_model=OfferOut, status_code=201)
-def create_offer(payload: OfferCreate, db: DbSession):
-    data = payload.model_dump()
-    product_ids = data.pop("product_ids")
-    found = db.scalars(select(Product).where(Product.id.in_(product_ids))).all()
-    if len(found) != len(set(product_ids)):
-        raise NotFound("One or more products not found.", code="product_missing")
-
-    offer = Offer(**data)
-    db.add(offer)
-    db.flush()
-    for pid in dict.fromkeys(product_ids):
-        db.add(OfferProduct(offer_id=offer.id, product_id=pid))
-    db.commit()
-    db.refresh(offer)
-    item = OfferOut.model_validate(offer)
-    item.offer_type = offer.offer_type.value
-    item.product_ids = list(dict.fromkeys(product_ids))
-    return item
-
-
-@router.patch("/offers/{offer_id}", response_model=OfferOut)
-def update_offer(offer_id: str, payload: OfferCreate, db: DbSession):
-    offer = db.get(Offer, offer_id)
-    if offer is None:
-        raise NotFound("Offer not found.", code="offer_missing")
-    data = payload.model_dump()
-    product_ids = data.pop("product_ids")
-    for key, value in data.items():
-        setattr(offer, key, value)
-    db.execute(delete(OfferProduct).where(OfferProduct.offer_id == offer.id))
-    for pid in dict.fromkeys(product_ids):
-        db.add(OfferProduct(offer_id=offer.id, product_id=pid))
-    db.commit()
-    db.refresh(offer)
-    item = OfferOut.model_validate(offer)
-    item.offer_type = offer.offer_type.value
-    item.product_ids = list(dict.fromkeys(product_ids))
-    return item
+    return LoginOut(full_name=user.full_name, phone=user.phone, email=user.email, branch=branch.name)
 
 
 # ----------------------------------------------------------------- reports
 @router.get("/reports/sales", response_model=list[SalesReport])
 def global_sales(db: DbSession, days: int = Query(default=30, ge=1, le=365)):
-    from datetime import timedelta
-
     from_dt = datetime.utcnow() - timedelta(days=days)
     branches = db.scalars(select(Branch)).all()
     paid_status = [OrderStatus.PAID, OrderStatus.COMPLETED]
@@ -417,7 +413,7 @@ def run_verification_sweep(db: DbSession):
 
 @router.post("/cleanup/carts")
 def cleanup_carts(db: DbSession):
-    from datetime import timedelta
+    from app.models.cart import Cart
 
     cutoff = datetime.utcnow() - timedelta(hours=12)
     result = db.execute(
