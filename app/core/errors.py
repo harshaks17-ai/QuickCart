@@ -88,16 +88,27 @@ async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
 
 async def validation_error_handler(_: Request, exc: Exception) -> JSONResponse:
     errors = getattr(exc, "errors", None)
+    details: list[dict] = []
+    headline = "Some fields are invalid."
     if callable(errors):
+        def clean(msg: str) -> str:
+            msg = str(msg)
+            for prefix in ("Value error, ", "Assertion failed, "):
+                if msg.startswith(prefix):
+                    msg = msg[len(prefix):]
+            return msg.strip() or "Some fields are invalid."
+
         details = [
-            {"field": ".".join(str(p) for p in e.get("loc", [])), "message": e.get("msg", "")}
+            {"field": ".".join(str(p) for p in e.get("loc", [])), "message": clean(e.get("msg", ""))}
             for e in errors()[:10]
         ]
-        return JSONResponse(
-            status_code=422,
-            content=error_payload("validation_error", "Some fields are invalid.", details),
-        )
-    return JSONResponse(status_code=422, content=error_payload("validation_error", "Some fields are invalid."))
+        first = next((d["message"] for d in details if d["message"]), "")
+        if first:
+            headline = first
+    return JSONResponse(
+        status_code=422,
+        content=error_payload("validation_error", headline, details or None),
+    )
 
 
 async def unhandled_error_handler(_: Request, exc: Exception) -> JSONResponse:

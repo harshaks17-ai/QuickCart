@@ -171,6 +171,9 @@ class StoreProductRequest(CamelBase):
     price_paise: int | None = Field(default=None, ge=0, le=10_000_000)
     stock_qty: int = Field(default=0, ge=0, le=10_000)
     low_stock_threshold: int = Field(default=5, ge=0, le=500)
+    weight_g: int = Field(default=0, ge=0, le=100_000)
+    manufactured_date: str | None = None
+    expiry_date: str | None = None
 
 
 class BranchCreate(CamelBase):

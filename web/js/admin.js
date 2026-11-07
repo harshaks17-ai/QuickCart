@@ -63,7 +63,7 @@
 
     /* live data: re-pull the active panel every 20s while the console is open */
     setInterval(() => {
-      if ($("#app").hidden || document.visibilityState !== "visible") return;
+      if (!S.session.access || $("#app").hidden || document.visibilityState !== "visible") return;
       try {
         if (state.panel === "overview") loadOverview(true);
         else if (state.panel === "users") renderUsers(true);
@@ -332,12 +332,18 @@
   function addBranch() {
     const err = $("#bErr");
     err.classList.add("hidden");
+    const name = $("#bName").value.trim();
+    const code = $("#bCode").value.trim().toUpperCase();
+    const city = $("#bCity").value.trim();
+    if (name.length < 2) return showBranchError("Branch name needs at least 2 characters.");
+    if (!/^[A-Z0-9_\-]{2,24}$/.test(code)) return showBranchError("Code needs 2-24 letters, digits or dashes.");
+    if (city.length < 2) return showBranchError("The branch needs a city.");
     post("/api/admin/branches", {
-      store_id: $("#bStore").value,
-      name: $("#bName").value.trim(),
-      code: $("#bCode").value.trim().toUpperCase(),
+      store_id: $("#bStore").value || null,
+      name: name,
+      code: code,
       address: $("#bAddr").value.trim(),
-      city: $("#bCity").value.trim(),
+      city: city,
       pincode: "",
       phone: "",
       gstin: $("#bGst").value.trim(),
@@ -348,26 +354,36 @@
         $("#bName").value = ""; $("#bCode").value = ""; $("#bAddr").value = "";
         loadStores();
       })
-      .catch((e) => { err.textContent = e.message; err.classList.remove("hidden"); });
+      .catch((e) => showBranchError(e.message));
+
+    function showBranchError(msg) {
+      err.textContent = msg;
+      err.classList.remove("hidden");
+    }
   }
 
   /* ---------------------------------------------------- store login tool */
+  /* Indian mobiles start with 6-9 and carry exactly 10 digits; passwords need
+     letters AND numbers because the backend rejects the rest with a 422. */
+  const PHONE_RE = /^[6-9]\d{9}$/;
+  function passwordHint(p) {
+    if (String(p).length < 8) return "needs at least 8 characters";
+    if (!/[A-Za-z]/.test(p) || !/\d/.test(p)) return "needs both letters and numbers";
+    return "";
+  }
+
   async function addStaffLogin() {
     const err = $("#stErr");
     const ok = $("#stOk");
     err.classList.add("hidden");
     ok.textContent = "";
     const phone = $("#stPhone").value.trim();
-    if (!$("#stName").value.trim() || !/^\d{10}$/.test(phone) || !$("#stPass").value) {
-      err.textContent = "Name, a 10-digit mobile and a password are required.";
-      err.classList.remove("hidden");
-      return;
-    }
-    if (!$("#stBranch").value) {
-      err.textContent = "Pick the branch this login belongs to.";
-      err.classList.remove("hidden");
-      return;
-    }
+    if (!$("#stName").value.trim()) return staffFail("Enter the staff member's name.");
+    if (!PHONE_RE.test(phone)) return staffFail("Mobile needs 10 digits starting with 6, 7, 8 or 9.");
+    if (!$("#stPass").value) return staffFail("Set a password for this login.");
+    const pwErr = passwordHint($("#stPass").value);
+    if (pwErr) return staffFail("Password " + pwErr + ".");
+    if (!$("#stBranch").value) return staffFail("Pick the branch this login belongs to.");
     const btn = $("#stGo");
     btn.innerHTML = '<span class="spinner"></span><span>Creating</span>';
     try {
@@ -385,11 +401,18 @@
       err.textContent = e.message;
       err.classList.remove("hidden");
     } finally { icons(); }
+
+    function staffFail(msg) {
+      err.textContent = msg;
+      err.classList.remove("hidden");
+      err.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
   }
 
   /* ---------------------------------------------------------------- creator */
   function buildCreatorPanel() {
     $("label[for='crLogo']").classList.add("grow");
+    attachCityDatalists();
     $("#brAdd").addEventListener("click", () => addBranchRow(true));
     $("#crLogo").addEventListener("change", async () => {
       const input = $("#crLogo");
@@ -397,6 +420,12 @@
       err.classList.add("hidden");
       if (!input.files || !input.files.length) return;
       const file = input.files[0];
+      if (file.size > 10 * 1024 * 1024) {
+        err.textContent = "That image is over 10 MB — too heavy even to convert. Pick a smaller picture.";
+        err.classList.remove("hidden");
+        input.value = "";
+        return;
+      }
       $("#logoState").textContent = "Uploading " + file.name + "…";
       try {
         const out = await uploadLogo(file);
@@ -431,7 +460,7 @@
      body; a multipart file must be sent as FormData with its own content type. */
   async function uploadLogo(file) {
     const fd = new FormData();
-    fd.append("file", file);
+    fd.append("file", await toUploadable(file));
     const headers = { Accept: "application/json" };
     if (S.session.access) headers.Authorization = "Bearer " + S.session.access;
     let res;
@@ -447,6 +476,39 @@
     return data;
   }
 
+  /* Phone photos come out 5 MB+ and camera formats (HEIC) often beat the
+     server's PNG/JPG/WebP whitelist. Shrink big pictures to a web-ready
+     thumbnail in the browser; pass through when the browser cannot decode. */
+  async function toUploadable(file) {
+    if (!file || file.size < 300 * 1024) return file;
+    const MAX = 800;
+    const src = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((res, rej) => {
+        const probe = new Image();
+        probe.onload = () => res(probe);
+        probe.onerror = () => rej(new Error("decode"));
+        probe.src = src;
+      });
+      const scale = Math.min(1, MAX / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      let blob = await new Promise((r) => canvas.toBlob(r, "image/webp", 0.86));
+      let ext = ".webp";
+      if (!blob || !blob.size) {
+        blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.86));
+        ext = ".jpg";
+      }
+      if (!blob || !blob.size || blob.size >= file.size) return file;
+      const base = file.name.replace(/\.[^.]*$/, "") || "logo";
+      return new File([blob], base + ext, { type: blob.type });
+    } catch (e) {
+      return file;
+    } finally { URL.revokeObjectURL(src); }
+  }
+
   function autoCode(name) {
     const words = String(name || "").trim().split(/\s+/).filter(Boolean);
     if (!words.length) return "";
@@ -454,6 +516,24 @@
       ? words[0].replace(/[^A-Za-z0-9]/g, "").slice(0, 3)
       : words.slice(0, 3).map((w) => w[0]).join("");
     return letters.toUpperCase();
+  }
+
+  /* City inputs suggest catalogued Indian cities so branches land on names
+     the customer picker already knows. */
+  async function attachCityDatalists() {
+    let datalist = $("#qcCities");
+    if (!datalist) {
+      try {
+        const places = await get("/api/places");
+        datalist = document.createElement("datalist");
+        datalist.id = "qcCities";
+        places.forEach((p) => datalist.appendChild(new Option(p.city + " · " + p.state, p.city)));
+      } catch (e) {
+        return;
+      }
+      document.body.appendChild(datalist);
+    }
+    $("#bCity").setAttribute("list", "qcCities");
   }
 
   function branchRowHtml(index) {
@@ -466,7 +546,7 @@
       '<div class="grid grid-3">' +
       '<div class="field"><label>Branch name</label><input class="input brName" placeholder="' + (first ? "DMart Gandhinagar" : "DMart Satellite") + '" /></div>' +
       '<div class="field"><label>Code</label><input class="input mono brCode" placeholder="' + (first ? "DM-AHM-01" : "DM-AHM-02") + '" maxlength="24" /></div>' +
-      '<div class="field"><label>City</label><input class="input brCity" placeholder="Ahmedabad" /></div>' +
+      '<div class="field"><label>City</label><input class="input brCity" list="qcCities" placeholder="Ahmedabad" /></div>' +
       '<div class="field"><label>Address</label><input class="input brAddr" /></div>' +
       '<div class="field"><label>GSTIN</label><input class="input mono brGst" /></div>' +
       (first
@@ -532,10 +612,11 @@
 
     if (name.length < 2) return fail("Enter the supermarket name.");
     if (!/^[A-Za-z0-9_\-]{2,24}$/.test(code)) return fail("Short code needs 2-24 letters, digits or dashes.");
-    if (phone && !/^\d{10}$/.test(phone)) return fail("The dashboard login needs a 10-digit mobile.");
-    if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
-      return fail("Password needs 8+ characters with both letters and numbers.");
-    }
+    if (!$("#crOwner").value.trim()) return fail("The dashboard login needs a name.");
+    if (!PHONE_RE.test(phone)) return fail("The store manager's mobile needs 10 digits starting with 6, 7, 8 or 9.");
+    if (!password) return fail("Set a password for the dashboard login.");
+    const pwBreak = passwordHint(password);
+    if (pwBreak) return fail("Password " + pwBreak + ".");
     const branches = rows.map((row) => {
       /* the main branch row carries no staff-phone input */
       const val = (cls) => ((row.querySelector(cls) || {}).value || "").trim();
@@ -543,6 +624,9 @@
       if (val(".brName").length < 2) return fail("Every branch needs a name.");
       if (!/^[A-Z0-9_\-]{2,24}$/.test(rc)) return fail("Branch codes need 2-24 letters, digits or dashes.");
       if (val(".brCity").length < 2) return fail("Set the city for branch " + val(".brName") + ".");
+      if (val(".brPhone") && !PHONE_RE.test(val(".brPhone"))) {
+        return fail("Staff mobile for " + val(".brName") + " needs 10 digits starting with 6-9.");
+      }
       return {
         name: val(".brName"),
         code: rc,
@@ -554,8 +638,6 @@
     });
     /* fail() signals with a null branch so the map can abort cleanly */
     if (branches.some((b) => !b || typeof b === "boolean")) return;
-    if (!$("#crOwner").value.trim()) return fail("The dashboard login needs a name.");
-    if (!/^\d{10}$/.test(phone)) return fail("Enter the store manager's 10-digit mobile.");
 
     const btn = $("#crGo");
     btn.innerHTML = '<span class="spinner"></span><span>Creating</span>';

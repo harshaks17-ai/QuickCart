@@ -97,7 +97,9 @@ def inventory(
                 units_sold=units,
                 revenue_paise=revenue,
                 is_low=is_low,
+                weight_g=p.weight_g,
                 batch_no=bp.batch_no,
+                manufactured_date=bp.manufactured_date.isoformat() if bp.manufactured_date else None,
                 expiry_date=bp.expiry_date.isoformat() if bp.expiry_date else None,
             )
         )
@@ -143,8 +145,15 @@ def restock(payload: RestockRequest, db: DbSession, user: CurrentUser):
     bp.stock_qty += payload.quantity
     if payload.price_paise is not None:
         bp.price_paise = payload.price_paise
+    if payload.weight_g is not None:
+        product.weight_g = payload.weight_g
     if payload.batch_no:
         bp.batch_no = payload.batch_no
+    if payload.manufactured_date:
+        try:
+            bp.manufactured_date = datetime.fromisoformat(payload.manufactured_date)
+        except ValueError:
+            pass
     if expiry:
         bp.expiry_date = expiry
 
@@ -515,18 +524,19 @@ def add_store_product(payload: StoreProductRequest, db: DbSession, user: Current
         )
     if product is None:
         product = Product(
-            supermarket_id=branch.store_id,
-            barcode=payload.barcode,
-            name=payload.name.strip(),
-            brand=payload.brand.strip(),
-            category=payload.category.strip(),
-            hsn_code=payload.hsn_code.strip(),
-            gst_percent=payload.gst_percent,
-            unit=payload.unit,
-            mrp_paise=payload.mrp_paise,
-            image_hue=payload.image_hue,
-            is_active=True,
-        )
+                supermarket_id=branch.store_id,
+                barcode=payload.barcode,
+                name=payload.name.strip(),
+                brand=payload.brand.strip(),
+                category=payload.category.strip(),
+                hsn_code=payload.hsn_code.strip(),
+                gst_percent=payload.gst_percent,
+                unit=payload.unit,
+                mrp_paise=payload.mrp_paise,
+                weight_g=payload.weight_g,
+                image_hue=payload.image_hue,
+                is_active=True,
+            )
         db.add(product)
         db.flush()
     else:
@@ -536,6 +546,7 @@ def add_store_product(payload: StoreProductRequest, db: DbSession, user: Current
         product.category = payload.category.strip() or product.category
         product.gst_percent = payload.gst_percent
         product.mrp_paise = payload.mrp_paise or product.mrp_paise
+        product.weight_g = payload.weight_g or product.weight_g
 
     price = payload.price_paise if payload.price_paise is not None else product.mrp_paise
     bp = db.scalars(
@@ -556,6 +567,18 @@ def add_store_product(payload: StoreProductRequest, db: DbSession, user: Current
         bp.price_paise = price
         bp.stock_qty += payload.stock_qty
         bp.low_stock_threshold = payload.low_stock_threshold
+
+    # batch dates are per-branch stock
+    if payload.manufactured_date:
+        try:
+            bp.manufactured_date = datetime.fromisoformat(payload.manufactured_date)
+        except ValueError:
+            pass
+    if payload.expiry_date:
+        try:
+            bp.expiry_date = datetime.fromisoformat(payload.expiry_date)
+        except ValueError:
+            pass
 
     if payload.stock_qty > 0:
         db.add(

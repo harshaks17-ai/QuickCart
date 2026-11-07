@@ -156,6 +156,31 @@ if WEB_DIR.exists():
 
 def create_all() -> None:
     Base.metadata.create_all(bind=engine)
+    _ensure_late_columns()
+
+
+def _ensure_late_columns() -> None:
+    """create_all never alters existing tables. Physical specs (weight,
+    manufactured date) were added after the first release, so an upgraded
+    deployment would 500 on every product read until the migration runs.
+    Add the columns idempotently instead of forcing a DB wipe."""
+    if not settings.is_sqlite:
+        return
+    from sqlalchemy import inspect, text
+
+    wanted = {
+        "products": [("weight_g", "INTEGER NOT NULL DEFAULT 0")],
+        "branch_products": [("manufactured_date", "DATETIME")],
+    }
+    inspector = inspect(engine)
+    with engine.begin() as conn:
+        for table, columns in wanted.items():
+            if not inspector.has_table(table):
+                continue
+            have = {c["name"] for c in inspector.get_columns(table)}
+            for name, ddl in columns:
+                if name not in have:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
 
 
 if __name__ == "__main__":  # pragma: no cover

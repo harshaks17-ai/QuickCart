@@ -108,6 +108,22 @@ def build_bill_pdf(db: Session, order: Order, bill: Bill, branch: Branch, store:
     )
 
     flow: list = []
+    # store logo (if uploaded)
+    logo_path = None
+    if getattr(store, "logo_url", None):
+        name = store.logo_url.split("/")[-1]
+        cand = settings.logos_dir / name
+        if cand.exists():
+            logo_path = cand
+    if logo_path is not None:
+        try:
+            from reportlab.platypus import Image as RLImage
+
+            img = RLImage(str(logo_path), width=14 * mm, height=14 * mm)
+            flow.append(img)
+            flow.append(Spacer(1, 2 * mm))
+        except Exception:
+            pass
     flow.append(Paragraph(store.name.upper(), title))
     flow.append(Paragraph(f"{branch.name} &middot; {branch.address}, {branch.city} {branch.pincode}", small))
     flow.append(Paragraph(f"GSTIN: {branch.gstin or 'NA'} &middot; Ph: {branch.phone or 'NA'}", small))

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -23,6 +24,76 @@ from app.models.offer import Offer, OfferProduct
 from app.models.user import User
 
 log = logging.getLogger("scan2go.seed")
+
+# --------------------------------------------------------------------------
+# product physical specs: weight + batch dates the scan screen shows
+# --------------------------------------------------------------------------
+
+# how long each category stays on the shelf, in days
+SHELF_LIFE_DAYS = {
+    "Dairy": 21, "Produce": 7, "Bakery": 10, "Beverages": 120,
+    "Staples": 365, "Snacks": 180, "Instant Food": 270,
+    "Home Care": 730, "Personal Care": 730, "Confectionery": 180,
+}
+
+_CATEGORY_WEIGHT_G = {
+    "Dairy": 500, "Produce": 1000, "Bakery": 300, "Beverages": 750,
+    "Staples": 1000, "Snacks": 150, "Instant Food": 100,
+    "Home Care": 500, "Personal Care": 250, "Confectionery": 50,
+}
+
+
+def weight_from_name(name: str, unit: str = "pc", category: str = "") -> int:
+    """Best physical weight in grams for a catalogue entry.
+
+    Pack sizes in the product name win ("5 kg", "500 ml", "70 g"); unit and
+    category are the fallback so every seeded product totals sensibly."""
+    text = (name or "").lower()
+    if "tray of 30" in text:
+        return 1800
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(kg|g|ml|l)\b", text)
+    if m:
+        value = float(m.group(1))
+        return int(value * 1000) if m.group(2) in ("kg", "l") else int(value)
+    if unit == "kg":
+        return 1000
+    return _CATEGORY_WEIGHT_G.get(category, 250)
+
+
+def batch_dates(category: str, variant: int = 0) -> tuple[datetime, datetime]:
+    """(manufactured, expiry) a shelf batch would plausibly carry.
+
+    ``variant`` spreads batches across branches so the shelf does not look
+    stamped by one machine. Expiry is always in the future."""
+    shelf = SHELF_LIFE_DAYS.get(category, 180)
+    now = datetime.utcnow()
+    made_days = max(1, shelf // 3 + (variant % 5))
+    manufactured = now - timedelta(days=made_days)
+    expiry = manufactured + timedelta(days=shelf)
+    if expiry <= now + timedelta(days=5):
+        expiry = now + timedelta(days=max(7, shelf // 2))
+    return manufactured, expiry
+
+
+def backfill_product_specs(db: Session) -> None:
+    """Fill weight/dates that are missing. Idempotent: safe on every startup.
+
+    Old databases were seeded before physical specs existed, so their
+    products scanned as 0 g with no dates. Only null/zero rows are touched."""
+    changed = False
+    for product in db.scalars(select(Product).where(Product.weight_g == 0)).all():
+        product.weight_g = weight_from_name(product.name, product.unit, product.category)
+        changed = True
+    for bp in db.scalars(select(BranchProduct).where(BranchProduct.manufactured_date.is_(None))).all():
+        product = bp.product
+        manufactured, expiry = batch_dates(product.category if product else "", variant=bp.id.__hash__() % 7)
+        bp.manufactured_date = manufactured
+        if bp.expiry_date is None:
+            bp.expiry_date = expiry
+        changed = True
+    if changed:
+        db.commit()
+        log.info("backfilled product weights and batch dates")
 
 # name, brand, category, hsn, gst%, unit, mrp paise, tile hue
 CATALOGUE: list[tuple[str, str, str, str, int, str, int, int]] = [
@@ -291,7 +362,8 @@ def seed(db: Session, with_products: bool = False) -> None:
             product = Product(
                 supermarket_id=store.id, barcode=barcode_for(p_index, brand_index),
                 name=pname, brand=brand, category=category, hsn_code=hsn, gst_percent=gst,
-                unit=unit, mrp_paise=price, image_hue=hue, is_active=True,
+                unit=unit, mrp_paise=price, weight_g=weight_from_name(pname, unit, category),
+                image_hue=hue, is_active=True,
             )
             db.add(product)
             catalogue_products[(code, pname)] = product
@@ -303,11 +375,13 @@ def seed(db: Session, with_products: bool = False) -> None:
                 # deliberately sparse, which is what makes a wrong-branch scan fail
                 if (p_index * 3 + b_index * 5) % 11 == 0:
                     continue
+                manufactured, expiry = batch_dates(product.category, variant=p_index + b_index)
                 db.add(
                     BranchProduct(
                         branch_id=branch.id, product_id=product.id, price_paise=price,
                         stock_qty=25 + ((p_index * 7 + b_index * 11) % 70),
                         low_stock_threshold=6, batch_no=f"B{brand_index}{b_index + 1}{p_index % 9}",
+                        manufactured_date=manufactured, expiry_date=expiry,
                     )
                 )
         db.flush()
@@ -388,14 +462,17 @@ def _seed_branch_locked(db: Session) -> None:
             supermarket_id=branch.store_id,
             barcode=barcode_for(90 + i, 90),
             name=name, brand=brand, category=category, hsn_code=hsn, gst_percent=gst,
-            unit="pc", mrp_paise=mrp, image_hue=hue, is_active=True,
+            unit="pc", mrp_paise=mrp, weight_g=weight_from_name(name, "pc", category),
+            image_hue=hue, is_active=True,
         )
         db.add(product)
         db.flush()
+        manufactured, expiry = batch_dates(category, variant=i)
         db.add(
             BranchProduct(
                 branch_id=branch.id, product_id=product.id, price_paise=mrp,
                 stock_qty=60 + i, low_stock_threshold=5, batch_no="GHN-1",
+                manufactured_date=manufactured, expiry_date=expiry,
             )
         )
     db.flush()
@@ -425,11 +502,34 @@ def seed_if_empty() -> None:
         ).scalar_one()
         if has_admin == 0:
             _seed_admin(db)
+        else:
+            # existing world: heal products seeded before physical specs
+            backfill_product_specs(db)
     finally:
         db.close()
 
 
 if __name__ == "__main__":
+    import argparse
+
     logging.basicConfig(level=logging.INFO)
-    seed_if_empty()
-    print("Seed complete. Admin login:", os.environ.get("ADMIN_SEED_PHONE", "9000000001"))
+    parser = argparse.ArgumentParser(description="Seed the QuickCart database.")
+    parser.add_argument("--demo", action="store_true", help="Seed the full demo world (brands, branches, products, offers, demo accounts).")
+    args = parser.parse_args()
+
+    if args.demo:
+        from app.db.base import Base
+
+        Base.metadata.create_all(bind=engine)
+        db = SessionLocal()
+        try:
+            seed(db, with_products=True)
+            print("Demo seed complete. Demo accounts (password scan2go123):")
+            print("  customer@scan2go.test / 9000000003")
+            print("  store@scan2go.test    / 9000000002")
+            print("  admin@scan2go.test    / 9000000001")
+        finally:
+            db.close()
+    else:
+        seed_if_empty()
+        print("Seed complete. Admin login:", os.environ.get("ADMIN_SEED_PHONE", "9000000001"))

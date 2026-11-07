@@ -80,6 +80,9 @@ class ScanResultOut(CamelBase):
     price_paise: int | None = None
     stock_qty: int | None = None
     in_cart_qty: int | None = None
+    weight_g: int | None = None
+    manufactured_date: str | None = None
+    expiry_date: str | None = None
     offers: list["OfferChip"] = []
 
 
@@ -111,6 +114,10 @@ class CartLineOut(CamelBase):
     price_changed: bool = False
     current_price_paise: int = 0
     available_qty: int = 0
+    weight_g: int = 0
+    total_weight_g: int = 0
+    manufactured_date: str | None = None
+    expiry_date: str | None = None
 
 
 class GstSlabOut(CamelBase):
@@ -145,6 +152,7 @@ class CartOut(CamelBase):
     gst_total_paise: int
     total_paise: int
     saved_paise: int
+    total_weight_g: int = 0
     updated_at: datetime | None = None
 
 
@@ -197,6 +205,8 @@ class RestockRequest(CamelBase):
     quantity: int = Field(ge=1, le=100000)
     price_paise: int | None = Field(default=None, ge=0, le=10_000_000)
     batch_no: str | None = Field(default=None, max_length=40)
+    weight_g: int | None = Field(default=None, ge=0, le=100_000)
+    manufactured_date: str | None = None
     expiry_date: str | None = None
     note: str | None = Field(default=None, max_length=200)
 
@@ -231,7 +241,9 @@ class InventoryRow(CamelBase):
     units_sold: int
     revenue_paise: int
     is_low: bool
+    weight_g: int = 0
     batch_no: str | None = None
+    manufactured_date: str | None = None
     expiry_date: str | None = None
 
 

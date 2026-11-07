@@ -276,6 +276,7 @@
     const table = $("#invTable");
     S.clear(table).innerHTML =
       "<thead><tr><th>Product</th><th>Barcode</th><th class='num'>Price</th><th class='num'>Stock</th>" +
+      "<th class='num'>Weight</th><th>Mfg / Exp</th>" +
       "<th class='num'>Sold</th><th class='num'>Revenue</th><th></th></tr></thead>";
     const body = el("tbody");
     rows.forEach((i) => {
@@ -286,6 +287,11 @@
         "<td class='mono text-sm'>" + esc(i.barcode) + "</td>" +
         "<td class='num'>" + rupee(i.price_paise) + "</td>" +
         "<td class='num'><b class='" + (i.is_low ? "amber" : "") + "'>" + i.stock_qty + "</b></td>" +
+        "<td class='num text-sm'>" + (i.weight_g ? i.weight_g + " g" : "-") + "</td>" +
+        "<td class='text-sm text-dim'>" +
+        (i.manufactured_date || i.expiry_date
+          ? esc((i.manufactured_date || "-").slice(0, 10)) + " / " + esc((i.expiry_date || "-").slice(0, 10))
+          : "-") + "</td>" +
         "<td class='num'>" + i.units_sold + "</td>" +
         "<td class='num'>" + rupee(i.revenue_paise) + "</td>" +
         "<td><div class='row-actions'><button class='btn btn-ghost btn-sm' data-barcode='" + esc(i.barcode) +
@@ -300,7 +306,7 @@
     table.appendChild(body);
     if (!rows.length) {
       const tb = el("tbody");
-      tb.innerHTML = '<tr><td colspan="7" class="text-dim center-text" style="padding:24px">No products match.</td></tr>';
+      tb.innerHTML = '<tr><td colspan="9" class="text-dim center-text" style="padding:24px">No products match.</td></tr>';
       table.appendChild(tb);
     }
   }
@@ -313,6 +319,8 @@
       quantity: Number($("#rsQty").value || 0),
       price_paise: $("#rsPrice").value ? Number($("#rsPrice").value) : null,
       batch_no: $("#rsBatch").value.trim() || null,
+      weight_g: $("#rsWeight").value ? Number($("#rsWeight").value) : null,
+      manufactured_date: $("#rsMfg").value || null,
       expiry_date: $("#rsExpiry").value || null,
       note: $("#rsNote").value.trim() || null,
     };
@@ -685,6 +693,9 @@
       mrp_paise: Number($("#npMrp").value || 0),
       stock_qty: Number($("#npStock").value || 0),
       low_stock_threshold: Number($("#npLow").value || 5),
+      weight_g: Number($("#npWeight").value || 0),
+      manufactured_date: $("#npMfg").value || null,
+      expiry_date: $("#npExp").value || null,
     };
     if ($("#npPrice").value) payload.price_paise = Number($("#npPrice").value);
     const btn = $("#npGo");

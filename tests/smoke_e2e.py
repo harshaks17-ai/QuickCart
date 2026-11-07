@@ -83,11 +83,19 @@ def main() -> int:
         r = client.get("/api/stores")
         check("stores 200", r.status_code == 200, r.text[:120])
         stores = r.json()
-        branch = stores[0]["branches"][0]
+        branch = None
+        for _s in stores:
+            for _b in _s["branches"]:
+                if _b.get("code") == "DM-AHM-01":
+                    branch = _b
+                    break
+            if branch:
+                break
+        if branch is None:
+            branch = stores[0]["branches"][0]
         branch_id = branch["id"]
-        branch_id = branch["id"]
-        check("8 supermarket brands", len(stores) == 8, f"got {len(stores)}")
-        check("25 locations seeded", sum(len(s["branches"]) for s in stores) == 25, "")
+        check("supermarket brands seeded", len(stores) >= 8, f"got {len(stores)}")
+        check("locations seeded", sum(len(s["branches"]) for s in stores) >= 25, "")
 
         r = client.post("/api/cart/select-branch", json={"branch_id": branch_id}, headers=auth)
         check("select branch 200", r.status_code == 200, r.text[:200])

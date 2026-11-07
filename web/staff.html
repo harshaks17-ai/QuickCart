@@ -160,6 +160,9 @@
           <div class="field"><label for="npPrice">Shelf price (paise, blank keeps MRP)</label><input class="input" id="npPrice" type="number" min="0" placeholder="e.g. 2800 = Rs 28" /></div>
           <div class="field"><label for="npStock">Opening stock</label><input class="input" id="npStock" type="number" value="12" min="0" /></div>
           <div class="field"><label for="npLow">Low-stock alert at</label><input class="input" id="npLow" type="number" value="5" min="0" /></div>
+          <div class="field"><label for="npWeight">Weight (grams)</label><input class="input" id="npWeight" type="number" min="0" placeholder="e.g. 100 for 100 g butter" /></div>
+          <div class="field"><label for="npMfg">Manufactured date</label><input class="input" id="npMfg" type="date" /></div>
+          <div class="field"><label for="npExp">Expiry date</label><input class="input" id="npExp" type="date" /></div>
         </div>
         <p class="err-text hidden" id="npErr"></p>
         <button class="btn btn-primary" id="npGo" type="button"></button>
@@ -230,6 +233,14 @@
             <div class="field">
               <label for="rsBatch">Batch (optional)</label>
               <input class="input" id="rsBatch" placeholder="B-2401" />
+            </div>
+            <div class="field">
+              <label for="rsWeight">Weight in grams (optional)</label>
+              <input class="input" id="rsWeight" type="number" min="0" placeholder="e.g. 500" />
+            </div>
+            <div class="field">
+              <label for="rsMfg">Manufactured (optional)</label>
+              <input class="input" id="rsMfg" type="date" />
             </div>
             <div class="field">
               <label for="rsExpiry">Expiry (optional)</label>

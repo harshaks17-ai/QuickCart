@@ -24,6 +24,7 @@ from app.schemas.shop import (
     StoreOut,
 )
 from app.services import cart as cart_service
+from app.data import places
 from app.services.catalog import (
     describe_offer,
     get_product_by_barcode,
@@ -34,21 +35,6 @@ from app.services.catalog import (
 
 router = APIRouter(prefix="/api", tags=["shop"])
 
-
-CITY_STATE = {
-    "Bengaluru": "Karnataka", "Mumbai": "Maharashtra", "Delhi": "Delhi",
-    "Kolkata": "West Bengal", "Chennai": "Tamil Nadu", "Hyderabad": "Telangana",
-    "Pune": "Maharashtra", "Ahmedabad": "Gujarat", "Jaipur": "Rajasthan",
-    "Kochi": "Kerala", "Lucknow": "Uttar Pradesh", "Indore": "Madhya Pradesh",
-    "Coimbatore": "Tamil Nadu", "Nagpur": "Maharashtra", "Surat": "Gujarat",
-    "Chandigarh": "Punjab", "Bhopal": "Madhya Pradesh", "Patna": "Bihar",
-    "Vadodara": "Gujarat", "Nashik": "Maharashtra", "Madurai": "Tamil Nadu",
-    "Visakhapatnam": "Andhra Pradesh", "Bhubaneswar": "Odisha", "Guwahati": "Assam",
-    "Ludhiana": "Punjab", "Agra": "Uttar Pradesh", "Kanpur": "Uttar Pradesh",
-    "Thiruvananthapuram": "Kerala", "Mysuru": "Karnataka", "Hubballi": "Karnataka",
-    "Gurugram": "Haryana", "Noida": "Uttar Pradesh", "Thane": "Maharashtra",
-    "Thrissur": "Kerala", "Guntur": "Andhra Pradesh", "Vijayawada": "Andhra Pradesh",
-}
 
 # common Indian shorthand typed into search
 CITY_ALIASES = {
@@ -113,38 +99,69 @@ def matches_city(name: str, needle: str) -> bool:
 
 @router.get("/cities", response_model=list[CityOut])
 def cities(db: DbSession, q: str = Query(default="", max_length=64)):
-    """Every city that has a Scan2Go store, with the brands available there."""
+    """Every catalogued city and state — always, even where no store exists yet.
+
+    Cities with branches carry their live stores; the rest report
+    ``No stores available`` through their zero counts. Branches whose typed
+    city is not in the catalog still show up, grouped under their own name.
+    """
     stores = db.scalars(
         select(Store).where(Store.is_active.is_(True)).order_by(Store.name)
     ).all()
     payloads = [_store_payload(db, s) for s in stores]
 
-    grouped: dict[str, list[StoreOut]] = {}
+    # group live branches by the canonical city the catalog knows them as
+    live: dict[str, list[StoreOut]] = {}
     for p in payloads:
         for b in p.branches:
             if not b.is_active:
                 continue
-            grouped.setdefault(b.city, [])
-            if not any(x.id == p.id for x in grouped[b.city]):
-                grouped[b.city].append(p)
+            canonical, _ = places.resolve(b.city)
+            if not canonical:
+                continue
+            grouped = live.setdefault(canonical, [])
+            if not any(x.id == p.id for x in grouped):
+                grouped.append(p)
 
     needle = q.strip().lower()
-    names = sorted(grouped.keys())
-    if needle:
-        names = [n for n in names if matches_city(n, needle)]
+
+    def matched(name: str) -> bool:
+        if not needle:
+            return True
+        return matches_city(name, needle)
 
     out: list[CityOut] = []
-    for name in names:
-        city_stores = grouped[name]
-        branch_count = sum(
-            1 for p in city_stores for b in p.branches if b.city == name and b.is_active
-        )
+    for state, names in places.cities_by_state.items():
+        for name in names:
+            city_stores = live.pop(name, [])
+            if not matched(name):
+                continue
+            out.append(
+                CityOut(
+                    name=name,
+                    state=state,
+                    store_count=len(city_stores),
+                    branch_count=sum(
+                        1 for p in city_stores for b in p.branches
+                        if b.is_active and places.resolve(b.city)[0] == name
+                    ),
+                    stores=city_stores,
+                )
+            )
+    # branches in cities outside the catalog keep showing, state unknown
+    for name in sorted(live):
+        city_stores = live[name]
+        if not matched(name):
+            continue
         out.append(
             CityOut(
                 name=name,
-                state=CITY_STATE.get(name, ""),
+                state=places.city_state(name) or "",
                 store_count=len(city_stores),
-                branch_count=branch_count,
+                branch_count=sum(
+                    1 for p in city_stores for b in p.branches
+                    if b.is_active and b.city.strip().lower() == name.lower()
+                ),
                 stores=city_stores,
             )
         )
@@ -153,7 +170,7 @@ def cities(db: DbSession, q: str = Query(default="", max_length=64)):
 
 @router.get("/stores/search", response_model=StoreSearchOut)
 def search_stores(db: DbSession, q: str = Query(..., min_length=1, max_length=64)):
-    """Type-ahead over city names and brand names."""
+    """Type-ahead over city names (catalogued or live) and brand names."""
     needle = q.strip().lower()
     stores = db.scalars(select(Store).where(Store.is_active.is_(True)).order_by(Store.name)).all()
     payloads = [_store_payload(db, s) for s in stores]
@@ -167,8 +184,23 @@ def search_stores(db: DbSession, q: str = Query(..., min_length=1, max_length=64
         for b in p.branches:
             if matches_city(b.city, needle) and b.city not in matched_cities:
                 matched_cities.append(b.city)
-    matched_cities.sort()
+
+    # the catalog always answers — a city with no store is still a city
+    for state, names in places.cities_by_state.items():
+        for name in names:
+            if matches_city(name, needle) and name not in matched_cities:
+                matched_cities.append(name)
+    # exact matches lead, then anything the needle starts, then the rest
+    low = needle
+    matched_cities.sort(key=lambda n: (
+        0 if n.lower() == low else (1 if n.lower().startswith(low) else 2), n))
     return StoreSearchOut(query=q, cities=matched_cities, stores=matched_stores)
+
+
+@router.get("/places")
+def places_catalog():
+    """Flat city/state list for type-ahead pickers (admin consoles)."""
+    return places.catalog_pairs()
 
 
 @router.get("/stores", response_model=list[StoreOut])

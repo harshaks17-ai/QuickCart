@@ -9,9 +9,11 @@ from sqlalchemy import func, or_, select, update
 from app.core.config import settings
 from app.core.deps import CurrentUser, DbSession, admin_only
 from app.core.errors import Conflict, NotFound, ValidationFailed
+from app.data import places
 from app.core.security import hash_password
 from app.models.catalog import Branch, BranchProduct, Product, StockMovement, Store
 from app.models.enums import CartStatus, OrderStatus, UserRole
+from app.models.offer import Offer, OfferProduct
 from app.models.order import Order, OrderItem
 from app.models.user import RefreshToken, User
 from app.schemas.admin import (
@@ -20,6 +22,7 @@ from app.schemas.admin import (
     BranchCreate,
     LogoUploadOut,
     LoginOut,
+    OfferOut,
     StoreProductRequest,
     StaffCreate,
     StoreOutBrief,
@@ -74,6 +77,21 @@ def overview(db: DbSession):
         pending_cash_orders=count(Order, Order.status == OrderStatus.CASH_PENDING),
         low_stock_items=int(low_stock),
     )
+
+
+# ------------------------------------------------------------------- offers (read-only view of the network catalogue)
+@router.get("/offers", response_model=list[OfferOut])
+def list_offers(db: DbSession):
+    rows = db.scalars(select(Offer).order_by(Offer.priority, Offer.name)).all()
+    out: list[OfferOut] = []
+    for o in rows:
+        item = OfferOut.model_validate(o)
+        item.offer_type = o.offer_type.value
+        item.product_ids = list(
+            db.scalars(select(OfferProduct.product_id).where(OfferProduct.offer_id == o.id)).all()
+        )
+        out.append(item)
+    return out
 
 
 # ------------------------------------------------------------------- users
@@ -179,6 +197,33 @@ def update_store(store_id: str, payload: dict, db: DbSession):
         store.tagline = str(payload["tagline"] or "")[:120]
     db.commit()
     return {"ok": True, "is_active": store.is_active}
+
+
+@router.post("/branches", response_model=BranchOut, status_code=201)
+def create_branch(payload: BranchCreate, db: DbSession):
+    """One more physical branch of an existing supermarket."""
+    store = db.get(Store, payload.store_id)
+    if store is None:
+        raise NotFound("Store not found.", code="store_missing")
+    code = payload.code.strip().upper()
+    if db.scalars(select(Branch).where(Branch.code == code)).first():
+        raise Conflict(f"Branch code {code} is already used.", code="code_taken")
+    canonical, _ = places.resolve(payload.city)
+    branch = Branch(
+        store_id=store.id,
+        name=payload.name.strip(),
+        code=code,
+        address=payload.address.strip(),
+        city=canonical or payload.city.strip(),
+        pincode=payload.pincode.strip(),
+        phone=payload.phone.strip(),
+        gstin=payload.gstin.strip(),
+        counter_count=max(1, payload.counter_count or 1),
+    )
+    db.add(branch)
+    db.commit()
+    db.refresh(branch)
+    return BranchOut.model_validate(branch)
 
 
 @router.patch("/branches/{branch_id}")
@@ -288,7 +333,7 @@ def create_supermarket(payload: SupermarketCreate, db: DbSession):
             name=spec.name.strip(),
             code=spec.code.upper(),
             address=spec.address.strip(),
-            city=spec.city.strip(),
+            city=(places.resolve(spec.city)[0] or spec.city.strip()),
             pincode=spec.pincode.strip(),
             phone=spec.phone.strip(),
             gstin=spec.gstin.strip(),

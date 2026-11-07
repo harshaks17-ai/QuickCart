@@ -182,11 +182,12 @@
 
       <div class="card card-pad mb-16">
         <h3 class="title-md mb-8">Store logo</h3>
-        <p class="text-dim text-sm mb-16">Upload a PNG, JPG or WebP (up to 2 MB). It shows on
-          the customer's city picker and at the top of their scan screen.</p>
+        <p class="text-dim text-sm mb-16">Pick any photo from your phone — it is shrunk and
+          converted here before upload, so big camera shots work. It shows on the customer's
+          city picker and at the top of their scan screen.</p>
         <div class="row gap-16 wrapline">
           <label class="btn btn-ghost" for="crLogo" id="logoPick">
-            <input type="file" id="crLogo" accept="image/png,image/jpeg,image/webp" hidden />
+            <input type="file" id="crLogo" accept="image/*" hidden />
             <span id="logoPickLbl">Choose an image</span>
           </label>
           <span class="brand-mark" id="logoPreview" style="width:64px;height:64px"></span>

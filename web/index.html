@@ -241,6 +241,21 @@
         <span class="cart-total mono tnum" id="sheetTotal">₹0.00</span>
       </div>
 
+      <div class="card card-pad scan-detail hidden" id="scanDetail">
+        <div class="row between">
+          <span class="label">Last scanned</span>
+          <span class="badge badge-ok" id="sdBadge">in basket</span>
+        </div>
+        <b class="title-md" id="sdName">-</b>
+        <small class="text-dim" id="sdSub">-</small>
+        <div class="scan-specs">
+          <div class="spec"><span>Weight</span><b id="sdWeight">-</b></div>
+          <div class="spec"><span>Manufactured</span><b id="sdMfg">-</b></div>
+          <div class="spec"><span>Expiry</span><b id="sdExp">-</b></div>
+          <div class="spec"><span>Price</span><b id="sdPrice">-</b></div>
+        </div>
+      </div>
+
       <div class="offers-strip" id="offersStrip"></div>
 
       <div class="cart-body-wrap">
@@ -257,6 +272,7 @@
           <div class="row between"><span class="text-dim text-sm">MRP</span><span class="mono tnum" id="miniSub">₹0.00</span></div>
           <div class="row between" id="miniSaveRow" hidden>
             <span class="text-sm signal">You save</span><span class="mono tnum signal" id="miniSave">₹0.00</span></div>
+          <div class="row between"><span class="text-dim text-sm">Total weight</span><span class="mono tnum" id="miniWeight">0 g</span></div>
           <div class="row between total-row"><span>To pay</span><span class="mono tnum" id="miniTotal">₹0.00</span></div>
         </div>
         <button class="btn btn-primary btn-block" id="btnCheckout" type="button" disabled></button>
@@ -288,6 +304,7 @@
         <div class="grand">
           <div class="row between"><span class="text-dim">MRP total</span><span class="mono tnum" id="coSub">₹0.00</span></div>
           <div class="row between" id="coDiscRow"><span class="signal">Discount</span><span class="mono tnum signal" id="coDisc">-₹0.00</span></div>
+          <div class="row between"><span class="text-dim">Total weight</span><span class="mono tnum" id="coWeight">0 g</span></div>
           <div class="row between total-row"><span>Amount payable</span><span class="mono tnum" id="coTotal">₹0.00</span></div>
         </div>
       </div>
@@ -349,6 +366,7 @@
         </div>
         <div class="qr-frame"><img id="qrImg" alt="Exit pass QR code" /><div class="qr-corners" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>
         <p class="hint center-text mt-12" id="passHint">Show this at the exit gate. One scan only.</p>
+        <p class="hint center-text mono" id="passCode" style="font-size:11px;word-break:break-all" hidden></p>
         <button class="btn btn-ghost btn-block mt-12" id="btnRefreshPass" type="button">Refresh pass</button>
       </div>
 

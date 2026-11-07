@@ -77,6 +77,12 @@
   let viewDepth = 0; // which of our history entries is on screen right now
 
   function goBack() {
+    // pickers are top-level: never bounce back to the location page; city
+    // changes happen only from the profile.
+    if (state.view === "cities" || state.view === "stores") {
+      if (state.view === "stores") show("profile");
+      return;
+    }
     // the browser stack is the only stack: one back() and the popstate
     // handler lands us on the screen we came from. At the root there is
     // nothing behind this screen — the hardware button leaves the app.
@@ -144,10 +150,14 @@
   }
 
   /* The back arrow is only shown when the browser stack actually has a screen
-     behind this one — a back button at the picker root is a trap, not a tool. */
+     behind this one AND we are not on a top-level picker (city/store), since
+     those are reached only from the profile and must not bounce back to the
+     location page. */
   function syncBackButton() {
     const btn = $("#btnBackTop");
-    if (btn) btn.hidden = viewDepth === 0;
+    if (!btn) return;
+    const picker = state.view === "cities" || state.view === "stores";
+    btn.hidden = picker || viewDepth === 0;
   }
 
   /* The top bar always describes where you are right now. Long supermarket
@@ -202,6 +212,7 @@
   function stopTimers() {
     if (state.payPoll) { clearInterval(state.payPoll); state.payPoll = null; }
     if (state.passTimer) { clearInterval(state.passTimer); state.passTimer = null; }
+    if (state.billPoll) { clearInterval(state.billPoll); state.billPoll = null; }
   }
 
   function isSignedIn() {
@@ -237,7 +248,7 @@
 
     await runSplash();
 
-    if (me) onSignedIn(me);
+    if (me) await onSignedIn(me);
     else show("auth");
 
     loadAuthMethods();
@@ -504,27 +515,30 @@
     }
   }
 
-function onSignedIn(user, silent) {
-    if (!user || user.role !== "customer") {
-      // a store or admin account opened the customer app: send it home rather
-      // than showing a sign-in screen they cannot get past
-      if (user && (user.role === "store" || user.role === "admin")) {
-        location.href = user.role === "store" ? "/staff.html" : "/admin.html";
-        return;
-      }
-      session.clear();
-      authError("This app is for customer accounts.");
-      show("auth");
+async function onSignedIn(user, silent) {
+  if (!user || user.role !== "customer") {
+    // a store or admin account opened the customer app: send it home rather
+    // than showing a sign-in screen they cannot get past
+    if (user && (user.role === "store" || user.role === "admin")) {
+      location.href = user.role === "store" ? "/staff.html" : "/admin.html";
       return;
     }
-    $("#topbar").hidden = false;
-    icons();
-    // Every fresh open lands on the picker dashboard. A saved location is
-    // offered as a one-tap Continue card — never auto-loaded, so nothing can
-    // silently drop the user back into last month's supermarket.
-    show("cities", false, { replace: true });
-    checkSavedLocation();
+    session.clear();
+    authError("This app is for customer accounts.");
+    show("auth");
+    return;
   }
+  $("#topbar").hidden = false;
+  icons();
+  // A saved location is restored automatically so the city/store picker is
+  // not shown again; it can only be changed from the profile page.
+  await checkSavedLocation();
+  if (resumeData) {
+    await continueAtSavedLocation();
+    return;
+  }
+  show("cities", false, { replace: true });
+}
 
   function wireNav() {
     $("#btnBackTop").addEventListener("click", goBack);
@@ -624,28 +638,52 @@ function onSignedIn(user, silent) {
 
   function renderCities() {
     const host = S.clear($("#cityGrid"));
-    if (!state.cities.length) return;
+    if (!state.cities.length) {
+      host.innerHTML = "";
+      host.appendChild(el("div", { class: "card card-pad center-text text-dim", text: "Could not load the city list. Pull down to refresh." }));
+      return;
+    }
+    /* states that actually have stores lead the page */
     const groups = {};
     state.cities.forEach((c) => {
       const bucket = c.state || "Other";
-      groups[bucket] = groups[bucket] || [];
-      groups[bucket].push(c);
+      groups[bucket] = groups[bucket] || { cities: [], stores: 0 };
+      groups[bucket].cities.push(c);
+      groups[bucket].stores += c.store_count || 0;
     });
-    Object.keys(groups).sort().forEach((bucket) => {
-      host.appendChild(el("p", { class: "label", text: bucket }));
+    const buckets = Object.keys(groups).sort((a, b) => {
+      if ((groups[b].stores > 0) !== (groups[a].stores > 0)) return groups[b].stores - groups[a].stores;
+      return a.localeCompare(b);
+    });
+    buckets.forEach((bucket) => {
+      const g = groups[bucket];
+      const hasStores = g.stores > 0;
+      host.appendChild(el("p", {
+        class: "label",
+        html: esc(bucket) +
+          '<span class="text-dim" style="margin-left:8px;font-weight:500">' +
+          (hasStores ? g.stores + " store" + (g.stores > 1 ? "s" : "") : "no stores yet") +
+          "</span>",
+      }));
       const grid = el("div", { class: "city-grid-inner" });
-      groups[bucket].forEach((city) => {
-        const card = el("button", { class: "city-card lift", type: "button" });
-        card.innerHTML =
-          '<span class="city-ic">' + icon("pin") + "</span>" +
-          '<span class="stack grow" style="min-width:0"><b>' + esc(city.name) + "</b>" +
-          '<small class="text-dim">' + city.store_count + " store" + (city.store_count > 1 ? "s" : "") +
-          " &middot; " + city.branch_count + " location" + (city.branch_count > 1 ? "s" : "") + "</small></span>" +
-          '<span class="chev">' + icon("arrowRight") + "</span>";
-        card.addEventListener("click", () => pickCity(city));
-        grid.appendChild(card);
-        S.tilt(card, 5);
-      });
+      g.cities
+        .sort((a, b) => (b.store_count || 0) - (a.store_count || 0) || a.name.localeCompare(b.name))
+        .forEach((city) => {
+          const n = city.store_count || 0;
+          const card = el("button", { class: "city-card lift" + (n ? " has-stores" : ""), type: "button" });
+          card.innerHTML =
+            '<span class="city-ic">' + icon("pin") + "</span>" +
+            '<span class="stack grow" style="min-width:0"><b>' + esc(city.name) + "</b>" +
+            '<small class="text-dim">' +
+            (n
+              ? n + " store" + (n > 1 ? "s" : "") + " &middot; " + city.branch_count + " location" + (city.branch_count > 1 ? "s" : "")
+              : "No stores available") +
+            "</small></span>" +
+            '<span class="chev">' + icon(n ? "arrowRight" : "clock") + "</span>";
+          card.addEventListener("click", () => pickCity(city));
+          grid.appendChild(card);
+          S.tilt(card, 5);
+        });
       host.appendChild(grid);
     });
   }
@@ -1181,6 +1219,13 @@ const tills = (b.counter_count || 1);
     if (code === state.lastCode && now - state.lastScanAt < 2500) return;
     state.lastCode = code;
     state.lastScanAt = now;
+    // a barcode already in the basket must never be added a second time
+    if (state.cart && (state.cart.lines || []).some((l) => l.barcode === code)) {
+      scanStatus("Already in your basket", "hit");
+      toast("Already in your basket", "info", 1700);
+      setTimeout(() => scanStatus("Point at a product barcode"), 2200);
+      return;
+    }
     addToCart(code, 1);
   }
 
@@ -1205,19 +1250,61 @@ const tills = (b.counter_count || 1);
 
   async function addToCart(code, qty) {
     scanStatus("Looking up " + code);
+    let details = null;
+    try {
+      details = await post("/api/cart/scan", { barcode: code });
+    } catch (e) {
+      scanStatus(e.message, "err");
+      toast(e.message, "err", 4200);
+      setTimeout(() => scanStatus("Point at a product barcode"), 3000);
+      return;
+    }
+    // show product details on scan — name, weight, batch dates
+    const parts = [];
+    if (details.name) parts.push(details.name);
+    if (details.weight_g) parts.push(details.weight_g + " g");
+    if (details.manufactured_date) parts.push("Mfg " + details.manufactured_date.slice(0, 10));
+    if (details.expiry_date) parts.push("Exp " + details.expiry_date.slice(0, 10));
+    scanStatus(parts.join(" · ") || "Found", "hit");
+    renderScanDetail(details, false);
     try {
       const cart = await post("/api/cart/items", { barcode: code, qty: qty || 1 });
       state.cart = cart;
       const line = cart.lines.find((l) => l.barcode === code);
-      scanStatus(line ? line.name + " added" : "Added", "hit");
-      renderCart(code);
       if (line) toast(line.name + "  " + rupee(line.total_paise), "ok", 1700);
-      setTimeout(() => scanStatus("Point at a product barcode"), 2200);
+      renderScanDetail(details, true);
+      renderCart(code);
+      setTimeout(() => scanStatus("Point at a product barcode"), 2600);
     } catch (err) {
+      if (err.code === "already_in_cart") {
+        renderScanDetail(details, true);
+        scanStatus("Already in your basket", "hit");
+        toast("Already in your basket — use + to add more", "info", 2200);
+        setTimeout(() => scanStatus("Point at a product barcode"), 2200);
+        return;
+      }
+      renderScanDetail(details, false);
       scanStatus(err.message, "err");
       toast(err.message, "err", 4200);
       setTimeout(() => scanStatus("Point at a product barcode"), 3000);
     }
+  }
+
+  /* Persistent card of the last scanned product: what it is, how much it
+     weighs, when it was made and when it expires. */
+  function renderScanDetail(d, inBasket) {
+    const card = $("#scanDetail");
+    if (!card || !d) return;
+    card.classList.remove("hidden");
+    $("#sdName").textContent = d.name || "Unknown product";
+    $("#sdSub").textContent = ((d.brand || "") + " · " + (d.barcode || "")).replace(/^ · | · $/g, "") || " ";
+    $("#sdWeight").textContent = d.weight_g ? d.weight_g + " g" : "not listed";
+    $("#sdMfg").textContent = d.manufactured_date ? d.manufactured_date.slice(0, 10) : "not listed";
+    $("#sdExp").textContent = d.expiry_date ? d.expiry_date.slice(0, 10) : "not listed";
+    $("#sdPrice").textContent = d.price_paise ? rupee(d.price_paise) : "-";
+    const badge = $("#sdBadge");
+    badge.textContent = inBasket ? "in basket" : "scanning…";
+    badge.className = "badge " + (inBasket ? "badge-ok" : "badge-warn");
   }
 
   /* ================================================================= cart */
@@ -1241,6 +1328,11 @@ const tills = (b.counter_count || 1);
           '<div class="line-thumb" style="--hue:' + hueOf(line) + '">' + esc(initials(line.name)) + "</div>" +
           '<div class="line-main"><div class="line-name">' + esc(line.name) + "</div>" +
           '<div class="line-meta"><span class="mono">' + esc(line.barcode) + "</span>" +
+          (line.weight_g ? ' <span class="text-dim">' + line.weight_g + " g × " + line.qty + " = " + line.total_weight_g + " g</span>" : "") +
+          (line.manufactured_date || line.expiry_date
+            ? '<span class="text-dim">mfg ' + esc((line.manufactured_date || "-").slice(0, 10)) +
+              " · exp " + esc((line.expiry_date || "-").slice(0, 10)) + "</span>"
+            : "") +
           (line.discount_paise > 0 ? '<span class="tag-off">-' + money(line.discount_paise) + "</span>" : "") +
           (line.price_changed ? '<span class="tag-warn">price changed</span>' : "") +
           "</div></div>" +
@@ -1263,6 +1355,8 @@ const tills = (b.counter_count || 1);
     $("#miniTotal").textContent = rupee(cart.total_paise);
     $("#miniSave").textContent = rupee(cart.saved_paise);
     $("#miniSaveRow").hidden = cart.saved_paise <= 0;
+    const mw = $("#miniWeight");
+    if (mw) mw.textContent = (cart.total_weight_g || 0) + " g";
     $("#btnCheckout").disabled = cart.item_count === 0;
 
     const strip = S.clear($("#offersStrip"));
@@ -1350,6 +1444,8 @@ const tills = (b.counter_count || 1);
     $("#coSub").textContent = rupee(cart.subtotal_paise);
     $("#coDisc").textContent = "- " + rupee(cart.discount_total_paise);
     $("#coDiscRow").hidden = cart.discount_total_paise <= 0;
+    const cw = $("#coWeight");
+    if (cw) cw.textContent = (cart.total_weight_g || 0) + " g";
     $("#coTotal").textContent = rupee(cart.total_paise);
     $("#btnPay").innerHTML = icon("shield") + "<span>" +
       (state.mode === "cash" ? "Place cash order" : "Pay " + rupee(cart.total_paise)) + "</span>";
@@ -1416,12 +1512,13 @@ const tills = (b.counter_count || 1);
         modal: { ondismiss: () => show("checkout") },
         handler: async (resp) => {
           try {
-            await post("/api/checkout/confirm", {
+            const order = await post("/api/checkout/confirm", {
               gateway_order_id: pay.gateway_order_id,
               gateway_payment_id: resp.razorpay_payment_id,
               gateway_signature: resp.razorpay_signature,
               method: resp.razorpay_payment_method || "upi",
             });
+            state.pendingOrder = order;
             toast("Payment verified", "ok");
             show("bill");
           } catch (err) {
@@ -1544,15 +1641,68 @@ const tills = (b.counter_count || 1);
 
     if (o.exit_token && o.exit_token.code) {
       $("#exitPassCard").classList.remove("hidden");
+      const pc = $("#passCode");
+      if (pc) { pc.hidden = false; pc.textContent = "Pass code: " + String(o.exit_token.code).slice(0, 48) + (o.exit_token.code.length > 48 ? "…" : ""); }
       loadQr(o.order_id);
       startPassTimer(o.exit_token.expires_at);
+    } else if (paid) {
+      // paid but the pass has not landed yet (async verify): mint one now
+      try {
+        o.exit_token = await post("/api/orders/" + o.order_id + "/exit-pass", {});
+        state.pendingOrder = o;
+        $("#exitPassCard").classList.remove("hidden");
+        loadQr(o.order_id);
+        startPassTimer(o.exit_token.expires_at);
+      } catch (err) {
+        $("#exitPassCard").classList.add("hidden");
+      }
     } else {
       $("#exitPassCard").classList.add("hidden");
+      // cash / async payment: the QR appears the moment staff confirm.
+      // Poll quietly so the pass shows up without a manual refresh tap.
+      if (state.billPoll) clearInterval(state.billPoll);
+      const orderId = o.order_id;
+      state.billPoll = setInterval(async () => {
+        if (state.view !== "bill" || !orderId) { clearInterval(state.billPoll); state.billPoll = null; return; }
+        try {
+          const fresh = await get("/api/orders/" + orderId);
+          if (fresh.status === "paid" || fresh.status === "completed") {
+            clearInterval(state.billPoll);
+            state.billPoll = null;
+            state.pendingOrder = Object.assign({}, state.pendingOrder, fresh);
+            renderBill();
+          }
+        } catch (err) { /* keep polling quietly */ }
+      }, 3000);
     }
   }
 
-  function loadQr(orderId) {
-    $("#qrImg").src = "/api/orders/" + orderId + "/exit-qr.png?t=" + Date.now();
+  async function loadQr(orderId) {
+    const img = $("#qrImg");
+    const hint = $("#passHint");
+    const tryFetch = async () => {
+      const res = await fetch("/api/orders/" + orderId + "/exit-qr.png?t=" + Date.now(), {
+        headers: { Authorization: "Bearer " + (session.access || "") },
+      });
+      if (!res.ok) throw new Error("qr fetch failed");
+      const blob = await res.blob();
+      if (!blob.size) throw new Error("qr empty");
+      return blob;
+    };
+    try {
+      let blob;
+      try { blob = await tryFetch(); }
+      catch (e) { blob = await tryFetch(); } // one retry: tunnel blips hide QRs
+      const url = URL.createObjectURL(blob);
+      if (img.dataset.blobUrl) URL.revokeObjectURL(img.dataset.blobUrl);
+      img.dataset.blobUrl = url;
+      img.src = url;
+      if (hint) hint.textContent = "Show this at the exit gate. One scan only.";
+    } catch (e) {
+      img.removeAttribute("src");
+      if (hint) hint.textContent = "QR could not load — use Refresh pass below, or show your order number at the gate.";
+      toast("Exit QR could not load. Tap Refresh pass.", "err", 4000);
+    }
   }
 
   function startPassTimer(expiresAt) {
@@ -1669,18 +1819,31 @@ const tills = (b.counter_count || 1);
   function renderProfile() {
     const user = session.user || {};
     const branch = session.branch;
+    const store = state.store;
+    const city = state.city;
+    const initialsText = initials(user.full_name || user.email || user.phone);
+    const email = user.email || "Not added";
+    const phone = user.phone ? "+91 " + user.phone : "Not added";
+    const memberSince = user.created_at ? date(user.created_at) : "-";
+    const shoppingAt = branch ? (branch.store || store?.name || "") + " / " + (branch.name || "") : "Not set";
+    const location = city ? city.name : (branch ? branch.city : "Not set");
     $("#pfCard").innerHTML =
-      '<div class="row gap-14">' +
-      '<span class="pf-avatar">' + esc(initials(user.full_name || user.email || user.phone)) + "</span>" +
+      '<div class="pf-head">' +
+      '<span class="pf-avatar">' + esc(initialsText) + "</span>" +
       '<span class="stack grow" style="min-width:0">' +
       '<b class="title-md truncate">' + esc(user.full_name || "Scan2Go customer") + "</b>" +
-      '<small class="text-dim">' + esc(user.email || (user.phone ? "+91 " + user.phone : "")) + "</small>" +
+      '<small class="text-dim truncate">' + esc(email) + "</small>" +
+      '<small class="text-dim truncate">' + esc(phone) + "</small>" +
       "</span></div>" +
       '<div class="divider"></div>' +
-      '<div class="kv"><span>Sign in method</span><b>' +
-      (user.email ? "Email or mobile" : "Mobile OTP") + "</b></div>" +
-      (branch ? '<div class="kv"><span>Shopping at</span><b>' + esc(branch.store || "") + " / " + esc(branch.name) + "</b></div>" : "") +
-      '<div class="kv"><span>Member since</span><b>' + (user.created_at ? esc(date(user.created_at)) : "-") + "</b></div>";
+      '<div class="kv"><span>Full name</span><b>' + esc(user.full_name || "-") + "</b></div>" +
+      '<div class="kv"><span>Email</span><b>' + esc(email) + "</b></div>" +
+      '<div class="kv"><span>Mobile</span><b>' + esc(phone) + "</b></div>" +
+      '<div class="kv"><span>Sign-in method</span><b>' + (user.email ? "Email + mobile" : "Mobile OTP") + "</b></div>" +
+      '<div class="kv"><span>Shopping at</span><b>' + esc(shoppingAt) + "</b></div>" +
+      '<div class="kv"><span>City</span><b>' + esc(location) + "</b></div>" +
+      (branch && branch.address ? '<div class="kv"><span>Branch address</span><b>' + esc(branch.address) + "</b></div>" : "") +
+      '<div class="kv"><span>Member since</span><b>' + esc(memberSince) + "</b></div>";
   }
 
   async function sendFeedback() {

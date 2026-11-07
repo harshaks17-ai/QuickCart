@@ -65,6 +65,7 @@ class Product(Base, TimestampMixin):
     gst_percent: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
     unit: Mapped[str] = mapped_column(String(16), nullable=False, default="pc")
     mrp_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    weight_g: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     image_hue: Mapped[int] = mapped_column(Integer, nullable=False, default=265)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
@@ -84,6 +85,7 @@ class BranchProduct(Base, TimestampMixin):
     low_stock_threshold: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
     batch_no: Mapped[str | None] = mapped_column(String(40))
     expiry_date: Mapped[datetime | None] = mapped_column(DateTime)
+    manufactured_date: Mapped[datetime | None] = mapped_column(DateTime)
 
     branch = relationship("Branch", back_populates="branch_products")
     product = relationship("Product", back_populates="branch_products")
