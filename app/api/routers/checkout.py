@@ -245,11 +245,11 @@ def bill_pdf(order_id: str, user: CurrentUser, db: DbSession):
     if bill is None:
         raise NotFound("Bill not generated yet.", code="bill_missing")
 
-    data = read_pdf(bill)
-    if not data:
-        branch, store = checkout_service.branch_and_store(db, order.branch_id)
-        data = build_bill_pdf(db, order, bill, branch, store, order.user)
-        store_pdf(bill, data)
+    # always regenerate so the bill carries the supermarket's current logo
+    # and layout (cached PDFs from before did not)
+    branch, store = checkout_service.branch_and_store(db, order.branch_id)
+    data = build_bill_pdf(db, order, bill, branch, store, order.user)
+    store_pdf(bill, data)
     return Response(
         content=data,
         media_type="application/pdf",
