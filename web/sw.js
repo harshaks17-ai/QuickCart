@@ -1,7 +1,7 @@
 /* QuickCart service worker: app shell offline, everything network-first.
    A stale shell is worse than a brief wait: a cached stylesheet keeps the old
    layout on screen after a deploy, which reads as "the fix did not work". */
-const VERSION = "s2g-v8";
+const VERSION = "s2g-v9";
 const SHELL = [
   "/", "/index.html", "/login.html", "/login-password.html", "/signup.html", "/staff.html", "/admin.html", "/barcodes.html",
   "/css/theme.css", "/css/app.css", "/css/dash.css",

@@ -242,37 +242,11 @@
           "<td class='num'>" + o.item_count + "</td>" +
           "<td class='num'><b>" + rupee(o.total_paise) + "</b></td>" +
           '<td><div class="row-actions">' +
-          '<button class="btn btn-ghost btn-sm" type="button" data-show>Show</button>' +
-          '<button class="btn btn-primary btn-sm" type="button" data-paid>&#8377; PAID</button>' +
+          '<button class="btn btn-primary btn-sm" type="button" data-show>Show details</button>' +
           "</div></td>";
         tr.querySelector("[data-show]").addEventListener("click", () => {
           $("#billNo").value = (o.bill && o.bill.bill_no) || o.order_no;
           lookup($("#billNo").value);
-        });
-        tr.querySelector("[data-paid]").addEventListener("click", async (e) => {
-          const btn = e.currentTarget;
-          btn.setAttribute("disabled", "");
-          btn.innerHTML = '<span class="spinner"></span><span>...</span>';
-          try {
-            const res = await post("/api/staff/cash/confirm", { order_no: o.order_no });
-            toast(o.order_no + " marked PAID — exit pass issued. Bill " + (res.bill_no || ""), "ok", 4200);
-            S.haptics(40);
-            if (state.current && state.current.order_no === o.order_no) {
-              state.current = null;
-              $("#billNo").value = "";
-              $("#detailHost").innerHTML =
-                '<div class="stack gap-10" style="justify-items:center">' +
-                '<div class="verdict ok" style="width:100%"><div class="v-ic">' + icon("check") + "</div>" +
-                "<h3>&#8377; PAID</h3><p class='text-sm'>" + esc(res.message) + "</p>" +
-                "<div class='grid' style='gap:8px;margin-top:12px;text-align:left'>" +
-                kv("Order", res.order_no) + kv("Bill", res.bill_no) + kv("Status", res.status) +
-                "</div></div></div>";
-            }
-            loadQueue();
-          } catch (err) {
-            toast(err.message, "err", 4600);
-            btn.removeAttribute("disabled");
-          }
         });
         body.appendChild(tr);
       });
