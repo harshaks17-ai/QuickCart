@@ -144,6 +144,13 @@
           branch its own dashboard account when the supermarket went live without one.</p>
         <div class="grid grid-3">
           <div class="field"><label for="stBranch">Branch</label><select class="input" id="stBranch"></select></div>
+          <div class="field"><label for="stRole">Login type</label>
+            <select class="input" id="stRole">
+              <option value="store">Store staff (full console)</option>
+              <option value="gate">Exit gate (verify only)</option>
+              <option value="cashier">Cash counter (cash only)</option>
+            </select>
+          </div>
           <div class="field"><label for="stName">Staff name</label><input class="input" id="stName" placeholder="Store manager" /></div>
           <div class="field"><label for="stPhone">Mobile</label><input class="input mono" id="stPhone" inputmode="numeric" placeholder="9876543210" /></div>
           <div class="field"><label for="stEmail">Email (optional)</label><input class="input" id="stEmail" placeholder="store@brand.test" /></div>

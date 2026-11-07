@@ -5,10 +5,10 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Query
 from sqlalchemy import delete, func, or_, select
 
-from app.core.deps import CurrentUser, DbSession, store_staff
+from app.core.deps import CurrentUser, DbSession, cashier_staff, gate_staff, store_staff
 from app.core.errors import Conflict, NotFound
 from app.models.catalog import Branch, BranchProduct, Product, StockMovement
-from app.models.enums import OrderStatus, StockReason, UserRole
+from app.models.enums import ExitTokenStatus, OrderStatus, StockReason, UserRole
 from app.models.offer import Offer, OfferProduct
 from app.models.order import Order, OrderItem
 from app.models.user import User
@@ -19,6 +19,8 @@ from app.schemas.shop import (
     AdjustStockRequest,
     CashConfirmOut,
     CashConfirmRequest,
+    CashLookupOut,
+    ExitHistoryRow,
     ExitVerifyOut,
     ExitVerifyRequest,
     InventoryOut,
@@ -300,12 +302,19 @@ def sales_report(
 
 @router.post("/exit/verify", response_model=ExitVerifyOut)
 def verify_exit(payload: ExitVerifyRequest, db: DbSession, user: CurrentUser):
-    store_staff(user)
+    gate_staff(user)
     branch = _branch(user, db)
     token = consume_exit_token(db, payload.code, user.id, branch.id)
     order = db.get(Order, token.order_id)
     bill = order.bill if order else None
     customer = db.get(User, order.user_id) if order else None
+    items = [
+        {
+            "name": i.name, "barcode": i.barcode, "qty": i.qty,
+            "unit_price_paise": i.unit_price_paise, "total_paise": i.total_paise,
+        }
+        for i in (order.items if order else [])
+    ]
     db.commit()
     return ExitVerifyOut(
         valid=True,
@@ -314,17 +323,104 @@ def verify_exit(payload: ExitVerifyRequest, db: DbSession, user: CurrentUser):
         bill_no=bill.bill_no if bill else None,
         total_paise=order.total_paise if order else None,
         item_count=order.item_count if order else None,
+        total_qty=order.total_qty if order else None,
         paid_via=order.payment_mode.value if order else None,
         customer_name=customer.full_name if customer else None,
+        items=items,
         used_at=token.used_at,
+    )
+
+
+@router.get("/exit/history", response_model=list[ExitHistoryRow])
+def exit_history(db: DbSession, user: CurrentUser, limit: int = Query(default=30, ge=1, le=100)):
+    """Recently approved exits at this branch, newest first."""
+    gate_staff(user)
+    branch = _branch(user, db)
+    from app.models.order import ExitToken
+
+    tokens = db.scalars(
+        select(ExitToken)
+        .where(ExitToken.branch_id == branch.id, ExitToken.status == ExitTokenStatus.USED)
+        .order_by(ExitToken.used_at.desc())
+        .limit(limit)
+    ).all()
+    out: list[ExitHistoryRow] = []
+    for token in tokens:
+        order = db.get(Order, token.order_id)
+        if order is None:
+            continue
+        customer = db.get(User, order.user_id)
+        out.append(
+            ExitHistoryRow(
+                order_no=order.order_no,
+                bill_no=order.bill.bill_no if order.bill else None,
+                customer_name=customer.full_name if customer else None,
+                item_count=order.item_count,
+                total_paise=order.total_paise,
+                paid_via=order.payment_mode.value,
+                used_at=token.used_at,
+            )
+        )
+    return out
+
+
+def _resolve_order(db, branch: Branch, order_no: str | None, bill_no: str | None) -> Order:
+    if bill_no:
+        from app.models.order import Bill
+
+        bill = db.scalars(select(Bill).where(Bill.bill_no == bill_no.strip().upper())).first()
+        if bill is None:
+            raise NotFound("No bill with that number.", code="bill_missing")
+        order = db.get(Order, bill.order_id)
+        if order is None or order.branch_id != branch.id:
+            raise NotFound("That bill belongs to another branch.", code="order_missing")
+        return order
+    return checkout_service.order_by_no(db, (order_no or "").strip().upper(), branch.id)
+
+
+@router.get("/cash/lookup", response_model=CashLookupOut)
+def cash_lookup(
+    db: DbSession,
+    user: CurrentUser,
+    order_no: str | None = Query(default=None, max_length=32),
+    bill_no: str | None = Query(default=None, max_length=32),
+):
+    """Bill details after the cashier scans or types the customer's bill."""
+    cashier_staff(user)
+    branch = _branch(user, db)
+    if not order_no and not bill_no:
+        raise NotFound("Give the order number or the bill number.", code="lookup_required")
+    order = _resolve_order(db, branch, order_no, bill_no)
+    customer = db.get(User, order.user_id)
+    return CashLookupOut(
+        order_id=order.id,
+        order_no=order.order_no,
+        status=order.status.value,
+        bill_no=order.bill.bill_no if order.bill else None,
+        customer_name=customer.full_name if customer else "Guest",
+        customer_phone=customer.phone if customer else None,
+        items=[
+            {
+                "name": i.name, "barcode": i.barcode, "qty": i.qty,
+                "unit_price_paise": i.unit_price_paise, "total_paise": i.total_paise,
+            }
+            for i in order.items
+        ],
+        item_count=order.item_count,
+        total_qty=order.total_qty,
+        subtotal_paise=order.subtotal_paise,
+        discount_total_paise=order.discount_total_paise,
+        gst_total_paise=order.gst_total_paise,
+        total_paise=order.total_paise,
+        paid_at=order.paid_at,
     )
 
 
 @router.post("/cash/confirm", response_model=CashConfirmOut)
 def confirm_cash(payload: CashConfirmRequest, db: DbSession, user: CurrentUser):
-    store_staff(user)
+    cashier_staff(user)
     branch = _branch(user, db)
-    order = checkout_service.order_by_no(db, payload.order_no.strip().upper(), branch.id)
+    order = _resolve_order(db, branch, payload.order_no, payload.bill_no)
     checkout_service.mark_cash_paid(db, order, user, payload.note)
     db.commit()
     db.refresh(order)
@@ -360,7 +456,7 @@ def staff_orders(
 
 @router.get("/pending-cash", response_model=list[OrderOut])
 def pending_cash(db: DbSession, user: CurrentUser):
-    store_staff(user)
+    cashier_staff(user)
     branch = _branch(user, db)
     orders = checkout_service.branch_orders(db, branch.id, OrderStatus.CASH_PENDING.value, 50)
     from app.api.routers.checkout import _order_response

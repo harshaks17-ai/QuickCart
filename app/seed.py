@@ -94,6 +94,30 @@ def backfill_product_specs(db: Session) -> None:
     if changed:
         db.commit()
         log.info("backfilled product weights and batch dates")
+    _backfill_demo_logins(db)
+
+
+def _backfill_demo_logins(db: Session) -> None:
+    """Gate + cashier logins for the demo branch on databases seeded before
+    the separate exit/cash roles existed. No-op once both are present."""
+    demo_branch = db.scalars(select(Branch).where(Branch.code == DEMO_BRANCH_CODE)).first()
+    if demo_branch is None:
+        return
+    for role, phone, name in (
+        (UserRole.GATE, "9000000005", "Exit Gate Desk"),
+        (UserRole.CASHIER, "9000000006", "Cash Counter"),
+    ):
+        exists = db.scalars(select(User).where(User.phone == phone)).first()
+        if exists is None:
+            db.add(
+                User(
+                    role=role, phone=phone, full_name=name,
+                    password_hash=hash_password(DEMO_PASSWORD),
+                    is_active=True, branch_id=demo_branch.id,
+                )
+            )
+            log.info("backfilled %s login (%s)", role.value, phone)
+    db.commit()
 
 # name, brand, category, hsn, gst%, unit, mrp paise, tile hue
 CATALOGUE: list[tuple[str, str, str, str, int, str, int, int]] = [
@@ -489,6 +513,12 @@ def _seed_staff(db: Session) -> None:
              is_active=True, branch_id=demo_branch.id if demo_branch else None),
         User(role=UserRole.CUSTOMER, email=DEMO_ACCOUNTS["customer"]["email"], phone=DEMO_ACCOUNTS["customer"]["phone"],
              full_name=DEMO_ACCOUNTS["customer"]["full_name"], password_hash=hash_password(DEMO_PASSWORD), is_active=True),
+        User(role=UserRole.GATE, phone="9000000005", full_name="Exit Gate Desk",
+             password_hash=hash_password(DEMO_PASSWORD), is_active=True,
+             branch_id=demo_branch.id if demo_branch else None),
+        User(role=UserRole.CASHIER, phone="9000000006", full_name="Cash Counter",
+             password_hash=hash_password(DEMO_PASSWORD), is_active=True,
+             branch_id=demo_branch.id if demo_branch else None),
     ])
 
 

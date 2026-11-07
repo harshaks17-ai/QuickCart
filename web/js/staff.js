@@ -11,6 +11,8 @@
     offerPicks: [],
     scanner: null,
     camOn: false,
+    rsScanner: null,
+    rsCamOn: false,
   };
 
   const NAV = [
@@ -58,6 +60,7 @@
     $("#qrManual").addEventListener("keydown", (e) => { if (e.key === "Enter") verify($("#qrManual").value.trim()); });
     $("#cashGo").addEventListener("click", confirmCashByNo);
     $("#rsGo").addEventListener("click", doRestock);
+    $("#btnRsCam").addEventListener("click", toggleRsCam);
     $("#btnRestock").addEventListener("click", () => go("restock"));
     $("#invQ").addEventListener("input", debounce(renderInventory, 220));
     $("#invLow").addEventListener("click", () => {
@@ -88,10 +91,11 @@
     if (session.access) {
       try {
         const me = await get("/api/auth/me");
-        // only a store account may sit in this console; anything else means the
-        // token belongs to another role, so drop it and show the gate rather
-        // than rendering a console that cannot call a single staff endpoint
+        // only a store account may sit in this console; gate/cashier logins
+        // belong on their own desks, anything else gets the gate screen
         if (me && me.role === "store") enter(me);
+        else if (me && me.role === "gate") location.replace("/exit.html");
+        else if (me && me.role === "cashier") location.replace("/cash.html");
         else session.clear();
       } catch (e) { session.clear(); }
     }
@@ -106,6 +110,7 @@
     $("#cashGo").innerHTML = icon("check") + "<span>Confirm cash</span>";
     $("#rsGo").innerHTML = icon("plus") + "<span>Add to stock</span>";
     $("#btnRestock").innerHTML = icon("plus") + "<span>Restock item</span>";
+    $("#btnRsCam").innerHTML = icon("camera") + "<span>Scan barcode</span>";
     $("#npGo").innerHTML = icon("box") + "<span>Put on the shelf</span>";
     $("#ofGo").innerHTML = icon("tag") + "<span>Create offer</span>";
   }
@@ -141,6 +146,8 @@
       session.save(tokens);
       if (tokens.user.role !== "store") {
         session.clear();
+        if (tokens.user.role === "gate") { location.replace("/exit.html"); return; }
+        if (tokens.user.role === "cashier") { location.replace("/cash.html"); return; }
         err.textContent = tokens.user.role === "admin"
           ? "That is an admin account. Open the Admin console."
           : "This console is for store staff only.";
@@ -390,6 +397,45 @@
     else startCam();
   }
 
+  /* ------------------------------------------------------- restock camera */
+  /* Restock works by scanning only: the barcode comes off the product,
+     never a typed field, so wrong-item restocks cannot happen. */
+  async function startRsCam() {
+    if (state.rsCamOn || !("Html5Qrcode" in window) || !$("#rsMount")) return;
+    try {
+      state.rsScanner = new Html5Qrcode("rsMount", { verbose: false });
+      await state.rsScanner.start({ facingMode: "environment" },
+        { fps: 10, qrbox: { width: 260, height: 120 } }, onRsScan, () => {});
+      state.rsCamOn = true;
+      $("#btnRsCam").innerHTML = icon("camera") + "<span>Stop camera</span>";
+    } catch (e) {
+      toast("Camera unavailable. Check the camera permission.", "err", 4200);
+    }
+  }
+
+  function stopRsCam() {
+    if (state.rsScanner && state.rsCamOn) {
+      state.rsScanner.stop().catch(() => {}).then(() => state.rsScanner.clear()).catch(() => {});
+    }
+    state.rsScanner = null;
+    state.rsCamOn = false;
+  }
+
+  function toggleRsCam() {
+    if (state.rsCamOn) { stopRsCam(); $("#btnRsCam").innerHTML = icon("camera") + "<span>Scan barcode</span>"; }
+    else startRsCam();
+  }
+
+  function onRsScan(text) {
+    const code = String(text || "").trim();
+    if (!code) return;
+    S.haptics(20);
+    $("#rsBarcode").value = code;
+    toast("Scanned " + code, "ok", 1600);
+    stopRsCam();
+    $("#btnRsCam").innerHTML = icon("camera") + "<span>Scan barcode</span>";
+  }
+
   function onQr(text) {
     const code = String(text || "").trim();
     if (!code) return;
@@ -403,13 +449,18 @@
     host.innerHTML = '<div class="stack gap-10" style="justify-items:center"><div class="spinner spinner-lg"></div><p class="text-dim text-sm">Checking the pass</p></div>';
     try {
       const res = await post("/api/staff/exit/verify", { code: code });
+      const items = (res.items || []).map((i) =>
+        '<div class="row between text-sm" style="padding:4px 0"><span>' + esc(i.name) +
+        ' <span class="text-dim">x' + i.qty + '</span></span><span class="mono">' +
+        rupee(i.total_paise) + "</span></div>").join("")
+        || "<p class='text-dim text-sm'>No items on this bill.</p>";
       host.innerHTML =
         '<div class="verdict ok"><div class="v-ic">' + icon("check") + "</div>" +
         "<h3>Exit approved</h3><p class='text-sm'>" + esc(res.message) + "</p>" +
         "<div class='grid' style='gap:8px;margin-top:16px;text-align:left'>" +
         kv("Order", res.order_no) + kv("Bill", res.bill_no) + kv("Customer", res.customer_name) +
         kv("Paid via", res.paid_via) + kv("Items", res.item_count) + kv("Total", rupee(res.total_paise)) +
-        "</div></div>";
+        "</div><div class='divider'></div><div style='text-align:left'>" + items + "</div></div>";
       S.haptics(40);
       toast("Exit approved", "ok");
       loadOverview();

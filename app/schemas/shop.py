@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from app.schemas.common import CamelBase, ORMBase
 
@@ -267,14 +267,51 @@ class ExitVerifyOut(CamelBase):
     bill_no: str | None = None
     total_paise: int | None = None
     item_count: int | None = None
+    total_qty: int | None = None
     paid_via: str | None = None
     customer_name: str | None = None
+    items: list[dict] = []
     used_at: datetime | None = None
 
 
 class CashConfirmRequest(CamelBase):
-    order_no: str = Field(min_length=4, max_length=32)
+    order_no: str | None = Field(default=None, min_length=4, max_length=32)
+    bill_no: str | None = Field(default=None, min_length=4, max_length=32)
     note: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def _one_of_them(self):
+        if not (self.order_no or self.bill_no):
+            raise ValueError("Give the order number or the bill number.")
+        return self
+
+
+class CashLookupOut(CamelBase):
+    """What the cashier sees after scanning/typing the customer's bill."""
+    order_id: str
+    order_no: str
+    status: str
+    bill_no: str | None = None
+    customer_name: str
+    customer_phone: str | None = None
+    items: list[dict] = []
+    item_count: int = 0
+    total_qty: int = 0
+    subtotal_paise: int = 0
+    discount_total_paise: int = 0
+    gst_total_paise: int = 0
+    total_paise: int = 0
+    paid_at: datetime | None = None
+
+
+class ExitHistoryRow(CamelBase):
+    order_no: str
+    bill_no: str | None = None
+    customer_name: str | None = None
+    item_count: int = 0
+    total_paise: int = 0
+    paid_via: str | None = None
+    used_at: datetime | None = None
 
 
 class CashConfirmOut(CamelBase):

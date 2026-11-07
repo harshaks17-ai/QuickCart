@@ -49,6 +49,24 @@ def store_staff(user: CurrentUser) -> User:
     return user
 
 
+def gate_staff(user: CurrentUser) -> User:
+    """Exit-gate verification: gate login, with store staff allowed too."""
+    if user.role not in (UserRole.GATE, UserRole.STORE):
+        raise Forbidden("Exit gate access only.", code="role_forbidden")
+    if not user.branch_id:
+        raise Forbidden("Your account is not linked to a branch.", code="branch_unlinked")
+    return user
+
+
+def cashier_staff(user: CurrentUser) -> User:
+    """Cash counter: cashier login, with store staff allowed too."""
+    if user.role not in (UserRole.CASHIER, UserRole.STORE):
+        raise Forbidden("Cash counter access only.", code="role_forbidden")
+    if not user.branch_id:
+        raise Forbidden("Your account is not linked to a branch.", code="branch_unlinked")
+    return user
+
+
 def admin_only(user: CurrentUser) -> User:
     if user.role is not UserRole.ADMIN:
         raise Forbidden("Administrator access only.", code="role_forbidden")

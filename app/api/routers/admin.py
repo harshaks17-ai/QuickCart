@@ -98,7 +98,7 @@ def list_offers(db: DbSession):
 @router.get("/users", response_model=AdminUserList)
 def list_users(
     db: DbSession,
-    role: str | None = Query(default=None, pattern="^(customer|store|admin)$"),
+    role: str | None = Query(default=None, pattern="^(customer|store|admin|gate|cashier)$"),
     q: str = Query(default="", max_length=64),
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
@@ -377,12 +377,12 @@ def create_supermarket(payload: SupermarketCreate, db: DbSession):
 
 @router.post("/staff", response_model=LoginOut, status_code=201)
 def create_staff_login(payload: StaffCreate, db: DbSession):
-    """One more store login at any branch (Staff panel of the console)."""
+    """One more branch login: store staff, exit gate, or cash counter."""
     branch = db.get(Branch, payload.branch_id)
     if branch is None:
         raise NotFound("Branch not found.", code="branch_missing")
     user = _new_login(
-        db, UserRole.STORE,
+        db, UserRole(payload.role),
         payload.full_name.strip(),
         payload.phone,
         (payload.email or "").strip().lower() or None,
@@ -390,7 +390,7 @@ def create_staff_login(payload: StaffCreate, db: DbSession):
         branch.id,
     )
     db.commit()
-    return LoginOut(full_name=user.full_name, phone=user.phone, email=user.email, branch=branch.name)
+    return LoginOut(full_name=user.full_name, phone=user.phone, email=user.email, branch=branch.name, role=user.role.value)
 
 
 # ----------------------------------------------------------------- reports

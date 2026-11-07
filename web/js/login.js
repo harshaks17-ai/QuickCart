@@ -34,6 +34,8 @@
   const HOME = {
     store: "/staff.html",
     admin: "/admin.html",
+    gate: "/exit.html",
+    cashier: "/cash.html",
     customer: "/",
   };
 

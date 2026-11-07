@@ -46,6 +46,8 @@
     <div class="row gap-10 mt-16 center">
       <a class="btn btn-ghost btn-sm" href="/">Customer app</a>
       <a class="btn btn-ghost btn-sm" href="/admin.html">Admin console</a>
+      <a class="btn btn-ghost btn-sm" href="/exit.html">Exit gate</a>
+      <a class="btn btn-ghost btn-sm" href="/cash.html">Cash counter</a>
     </div>
   </div>
 </div>
@@ -217,9 +219,17 @@
       <div class="grid grid-2">
         <div class="card card-pad">
           <h3 class="title-md mb-16">Restock an item</h3>
-          <div class="field">
-            <label for="rsBarcode">Barcode</label>
-            <input class="input mono" id="rsBarcode" placeholder="8901234567890" inputmode="numeric" />
+          <div class="qr-scan-box" style="min-height:120px">
+            <div id="rsMount"></div>
+            <div class="grid"></div>
+            <div class="beam"></div>
+          </div>
+          <div class="row gap-10 mt-12">
+            <button class="btn btn-ghost grow" id="btnRsCam" type="button"></button>
+          </div>
+          <div class="field mt-12">
+            <label for="rsBarcode">Barcode (scan the product)</label>
+            <input class="input mono" id="rsBarcode" placeholder="Scan to fill" inputmode="numeric" readonly />
           </div>
           <div class="field">
             <label for="rsQty">Quantity received</label>

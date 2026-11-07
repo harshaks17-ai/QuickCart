@@ -393,8 +393,10 @@
         phone: phone,
         email: $("#stEmail").value.trim() || null,
         password: $("#stPass").value,
+        role: $("#stRole").value || "store",
       });
-      ok.textContent = out.full_name + " can now sign in to the store console with " + out.phone + ".";
+      const desk = out.role === "gate" ? "exit gate" : out.role === "cashier" ? "cash counter" : "store console";
+      ok.textContent = out.full_name + " can now sign in to the " + desk + " with " + out.phone + ".";
       $("#stName").value = ""; $("#stPhone").value = ""; $("#stEmail").value = ""; $("#stPass").value = "";
       toast("Store login created", "ok");
     } catch (e) {

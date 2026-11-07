@@ -7,6 +7,8 @@ class UserRole(str, enum.Enum):
     CUSTOMER = "customer"
     STORE = "store"
     ADMIN = "admin"
+    GATE = "gate"        # exit-gate verification only
+    CASHIER = "cashier"  # cash-counter confirmations only
 
 
 class CartStatus(str, enum.Enum):

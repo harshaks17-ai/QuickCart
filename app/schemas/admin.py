@@ -39,6 +39,7 @@ class StaffCreate(CamelBase):
     email: str | None = Field(default=None, max_length=255)
     password: str = Field(min_length=8, max_length=128)
     branch_id: str = Field(min_length=8, max_length=64)
+    role: str = Field(default="store", pattern="^(store|gate|cashier)$")
 
     @field_validator("phone")
     @classmethod

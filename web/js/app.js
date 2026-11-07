@@ -519,8 +519,11 @@ async function onSignedIn(user, silent) {
   if (!user || user.role !== "customer") {
     // a store or admin account opened the customer app: send it home rather
     // than showing a sign-in screen they cannot get past
-    if (user && (user.role === "store" || user.role === "admin")) {
-      location.href = user.role === "store" ? "/staff.html" : "/admin.html";
+    if (user && (user.role === "store" || user.role === "admin" || user.role === "gate" || user.role === "cashier")) {
+      location.href = user.role === "store" ? "/staff.html"
+        : user.role === "admin" ? "/admin.html"
+        : user.role === "gate" ? "/exit.html"
+        : "/cash.html";
       return;
     }
     session.clear();
