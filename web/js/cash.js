@@ -4,7 +4,7 @@
   "use strict";
 
   const { $, $$, el, get, post, rupee, date, toast, icon, session } = S;
-  const state = { camOn: false, scanner: null, current: null };
+  const state = { camOn: false, scanner: null, current: null, lastCode: "", lastScanAt: 0 };
 
   async function boot() {
     S.ripple(document);
@@ -31,7 +31,7 @@
     if (session.access) {
       try {
         const me = await get("/api/auth/me");
-        if (me && (me.role === "cashier" || me.role === "store")) enter(me);
+        if (me && me.role === "cashier") enter(me);
         else session.clear();
       } catch (e) { session.clear(); }
     }
@@ -55,11 +55,13 @@
         identifier: $("#gId").value.trim(),
         password: $("#gPw").value,
       });
-      if (tokens.user.role !== "cashier" && tokens.user.role !== "store") {
+      if (tokens.user.role !== "cashier") {
         session.clear();
         err.textContent = tokens.user.role === "gate"
           ? "That is an exit-gate account. Open the Exit gate."
-          : "This desk is for cash-counter staff.";
+          : tokens.user.role === "store"
+            ? "This desk is for cash-counter staff."
+            : "This desk is for cash-counter staff.";
         err.classList.remove("hidden");
         return;
       }
@@ -115,9 +117,25 @@
     else startCam();
   }
 
+  /* Stop the scanner once a bill has been handled: the camera keeps
+     reporting whatever it sees, and a re-scan would replace the PAID
+     receipt with the raw purchase panel. */
+  function pauseCam() {
+    if (!state.camOn) return;
+    stopCam();
+    $("#btnQrCam").innerHTML = icon("camera") + "<span>Start camera</span>";
+  }
+
   function onQr(text) {
     const code = String(text || "").trim();
     if (!code) return;
+    /* The scanner reports the same barcode on every frame it stays in view.
+       Looking up the same bill over and over would also re-render the panel
+       and wipe a PAID receipt the cashier just confirmed. One scan per code. */
+    const now = Date.now();
+    if (code === state.lastCode && now - state.lastScanAt < 4000) return;
+    state.lastCode = code;
+    state.lastScanAt = now;
     S.haptics(20);
     $("#billNo").value = code;
     lookup(code);
@@ -201,6 +219,8 @@
       S.haptics(40);
       state.current = null;
       $("#billNo").value = "";
+      state.lastCode = "";
+      state.lastScanAt = 0;
       $("#detailHost").innerHTML =
         '<div class="stack gap-10" style="justify-items:center">' +
         '<div class="verdict ok" style="width:100%"><div class="v-ic">' + icon("check") + "</div>" +
@@ -208,6 +228,7 @@
         "<div class='grid' style='gap:8px;margin-top:12px;text-align:left'>" +
         kv("Order", res.order_no) + kv("Bill", res.bill_no) + kv("Status", res.status) +
         "</div></div></div>";
+      pauseCam();
       loadQueue();
     } catch (e) {
       toast(e.message, "err", 4600);

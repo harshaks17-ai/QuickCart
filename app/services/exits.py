@@ -27,6 +27,10 @@ def issue_exit_token(db: Session, order: Order, ttl_seconds: int | None = None) 
     if existing is not None and existing.status is ExitTokenStatus.ACTIVE and existing.expires_at > utcnow():
         return existing, token_code(existing)
     if existing is not None:
+        if existing.status is ExitTokenStatus.USED:
+            # the pass was already scanned at the gate. Minting a second one
+            # would let the same basket out of the store twice.
+            raise Conflict("This exit pass was already used.", code="exit_token_used")
         db.delete(existing)
         db.flush()
 
@@ -79,6 +83,38 @@ def _decode(code: str) -> dict:
         return verify_exit_payload(code.strip())
     except Unauthorized as exc:
         raise NotFound("Invalid exit pass.", code="exit_token_invalid") from exc
+
+
+def resolve_exit_token(db: Session, code: str) -> ExitToken | None:
+    """Find the pass a code points at, without consuming it.
+
+    The gate desk needs this: a pass that was already scanned (or has expired)
+    still belongs to a real basket, and the staff member must be able to see
+    what the customer is carrying before they wave them through.
+    """
+    raw = (code or "").strip()
+    if not raw:
+        return None
+
+    if raw.startswith(SHORT_PREFIX):
+        jti = raw[len(SHORT_PREFIX):]
+        if not jti or len(jti) > 64:
+            return None
+        return db.scalars(select(ExitToken).where(ExitToken.jti == jti)).first()
+
+    try:
+        payload = _decode(raw)
+    except NotFound:
+        return None
+    jti = payload.get("j")
+    if not jti:
+        return None
+    token = db.scalars(select(ExitToken).where(ExitToken.jti == jti)).first()
+    if token is None:
+        return None
+    if token.order_id != payload.get("o") or hash_token(raw) != token.token_hash:
+        return None
+    return token
 
 
 def consume_exit_token(db: Session, code: str, staff_id: str | None, branch_id: str) -> ExitToken:

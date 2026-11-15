@@ -6,7 +6,7 @@ from fastapi import APIRouter, Query
 from sqlalchemy import delete, func, or_, select
 
 from app.core.deps import CurrentUser, DbSession, cashier_staff, gate_staff, store_staff
-from app.core.errors import Conflict, NotFound
+from app.core.errors import AppError, Conflict, NotFound
 from app.models.catalog import Branch, BranchProduct, Product, StockMovement
 from app.models.enums import ExitTokenStatus, OrderStatus, StockReason, UserRole
 from app.models.offer import Offer, OfferProduct
@@ -32,7 +32,7 @@ from app.schemas.shop import (
 from app.services import checkout as checkout_service
 from app.services.billing import format_rupees
 from app.services.cart import find_branch_product, get_or_create_cart
-from app.services.exits import consume_exit_token, exit_code_for
+from app.services.exits import consume_exit_token, exit_code_for, resolve_exit_token
 from app.services.catalog import get_product_by_barcode
 
 router = APIRouter(prefix="/api/staff", tags=["staff"])
@@ -300,12 +300,49 @@ def sales_report(
     )
 
 
+def _exit_payload(order: Order | None) -> dict:
+    """Everything the gate desk needs about one order, as plain data."""
+    if order is None:
+        return {}
+    bill = order.bill
+    customer = order.user
+    return {
+        "order_no": order.order_no,
+        "bill_no": bill.bill_no if bill else None,
+        "customer_name": customer.full_name if customer else None,
+        "paid_via": order.payment_mode.value,
+        "item_count": order.item_count,
+        "total_qty": order.total_qty,
+        "total_paise": order.total_paise,
+        "items": [
+            {
+                "name": i.name, "barcode": i.barcode, "qty": i.qty,
+                "unit_price_paise": i.unit_price_paise, "total_paise": i.total_paise,
+            }
+            for i in order.items
+        ],
+    }
+
+
 @router.post("/exit/verify", response_model=ExitVerifyOut)
 def verify_exit(payload: ExitVerifyRequest, db: DbSession, user: CurrentUser):
     gate_staff(user)
     branch = _branch(user, db)
-    token = consume_exit_token(db, payload.code, user.id, branch.id)
-    order = db.get(Order, token.order_id)
+
+    # Look the pass up first: a pass that was already scanned or has expired
+    # still belongs to a real basket, and the gate must see what the customer
+    # is carrying. The scan itself is decided afterwards.
+    known = resolve_exit_token(db, payload.code)
+    order = db.get(Order, known.order_id) if known is not None else None
+    details = _exit_payload(order)
+
+    try:
+        token = consume_exit_token(db, payload.code, user.id, branch.id)
+    except AppError as exc:
+        # keep the basket attached to the refusal so the desk still has it
+        exc.details = details or None
+        raise
+
     bill = order.bill if order else None
     customer = db.get(User, order.user_id) if order else None
     items = [

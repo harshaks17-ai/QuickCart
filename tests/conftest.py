@@ -75,6 +75,18 @@ def staff(client):
 
 
 @pytest.fixture()
+def gate(client):
+    """Exit-gate desk login: its own account, its own branch."""
+    return auth_for(client, "9000000005")
+
+
+@pytest.fixture()
+def cashier(client):
+    """Cash-counter desk login: its own account, its own branch."""
+    return auth_for(client, "9000000006")
+
+
+@pytest.fixture()
 def admin(client):
     return auth_for(client, "admin@scan2go.test")
 

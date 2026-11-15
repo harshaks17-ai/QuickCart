@@ -1440,7 +1440,7 @@ const tills = (b.counter_count || 1);
 
     $("#coGst").innerHTML = cart.gst_breakup.map((g) =>
       '<div class="gst-row"><b>CGST ' + (g.gst_percent / 2) + "%</b><span>on " + rupee(g.taxable_paise) +
-      "</span><span>" + rupee(g.cgst_paste) + "</span></div>" +
+      "</span><span>" + rupee(g.cgst_paise) + "</span></div>" +
       '<div class="gst-row"><b>SGST ' + (g.gst_percent / 2) + "%</b><span>on " + rupee(g.taxable_paise) +
       "</span><span>" + rupee(g.sgst_paise) + "</span></div>").join("");
 
@@ -1594,11 +1594,9 @@ const tills = (b.counter_count || 1);
     $("#btnRefreshPass").addEventListener("click", async () => {
       const order = state.pendingOrder;
       if (!order || !order.order_id) return;
-      try {
-        order.exit_token = await post("/api/orders/" + order.order_id + "/exit-pass", {});
-        loadQr(order.order_id);
-        toast("Exit pass refreshed", "ok");
-      } catch (err) { toast(err.message, "err"); }
+      const ok = await renewPass(order);
+      toast(ok ? "Exit pass refreshed" : "This pass has already been used at the gate.",
+        ok ? "ok" : "info", ok ? 2600 : 4200);
     });
     $("#btnPdf").addEventListener("click", () => {
       if (state.pendingOrder) downloadPdf(state.pendingOrder.order_id);
@@ -1647,7 +1645,7 @@ const tills = (b.counter_count || 1);
       const pc = $("#passCode");
       if (pc) { pc.hidden = false; pc.textContent = "Pass code: " + String(o.exit_token.code).slice(0, 48) + (o.exit_token.code.length > 48 ? "…" : ""); }
       loadQr(o.order_id);
-      startPassTimer(o.exit_token.expires_at);
+      startPassTimer(o.exit_token.expires_at, o);
     } else if (paid) {
       // paid but the pass has not landed yet (async verify): mint one now
       try {
@@ -1655,7 +1653,7 @@ const tills = (b.counter_count || 1);
         state.pendingOrder = o;
         $("#exitPassCard").classList.remove("hidden");
         loadQr(o.order_id);
-        startPassTimer(o.exit_token.expires_at);
+        startPassTimer(o.exit_token.expires_at, o);
       } catch (err) {
         $("#exitPassCard").classList.add("hidden");
       }
@@ -1708,17 +1706,46 @@ const tills = (b.counter_count || 1);
     }
   }
 
-  function startPassTimer(expiresAt) {
+  function startPassTimer(expiresAt, order) {
     const node = $("#passTimer");
     if (state.passTimer) clearInterval(state.passTimer);
+    let renewing = false;
     const tick = () => {
       const left = timeLeft(expiresAt);
       node.textContent = "valid for " + left;
       node.className = "badge " + (left === "expired" ? "badge-danger" : "badge-warn");
-      if (left === "expired") { clearInterval(state.passTimer); state.passTimer = null; }
+      if (left !== "expired") return;
+      clearInterval(state.passTimer);
+      state.passTimer = null;
+      /* The pass is short-lived by design. A shopper who took a minute to
+         walk to the gate must not hold a dead QR, so the pass renews itself
+         and the QR on screen is replaced with the fresh one. */
+      if (renewing || !order || !order.order_id) return;
+      renewing = true;
+      renewPass(order).then((ok) => {
+        if (ok) toast("Exit pass renewed", "ok", 2200);
+      });
     };
     tick();
     state.passTimer = setInterval(tick, 1000);
+  }
+
+  async function renewPass(order) {
+    try {
+      const fresh = await post("/api/orders/" + order.order_id + "/exit-pass", {});
+      order.exit_token = fresh;
+      state.pendingOrder = order;
+      const pc = $("#passCode");
+      if (pc) { pc.hidden = false; pc.textContent = "Pass code: " + String(fresh.code).slice(0, 48) + (fresh.code.length > 48 ? "…" : ""); }
+      loadQr(order.order_id);
+      startPassTimer(fresh.expires_at, order);
+      return true;
+    } catch (err) {
+      // the order may already have been checked out at the gate
+      const node = $("#passTimer");
+      if (node) { node.textContent = "pass used"; node.className = "badge badge-ok"; }
+      return false;
+    }
   }
 
   async function downloadPdf(orderId) {

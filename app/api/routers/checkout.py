@@ -287,7 +287,17 @@ def refresh_exit_pass(order_id: str, user: CurrentUser, db: DbSession):
         raise NotFound("Order not found.", code="order_missing")
     if order.status not in (OrderStatus.PAID, OrderStatus.COMPLETED):
         raise Conflict("Exit pass unlocks after payment.", code="exit_not_ready")
-    _token, code = issue_exit_token(db, order)
+    try:
+        _token, code = issue_exit_token(db, order)
+    except Conflict as exc:
+        # the pass was already scanned at the gate: say so plainly instead of
+        # handing the customer an error they cannot act on
+        if exc.code == "exit_token_used":
+            raise Conflict(
+                "This exit pass was already used at the gate.",
+                code="exit_token_used",
+            ) from exc
+        raise
     db.commit()
     token = order.exit_token
     return ExitTokenOut(

@@ -104,10 +104,10 @@
         </div>
         <div class="card card-pad">
           <div class="row between mb-16">
-            <h3 class="title-md">Cash counter queue</h3>
-            <button class="btn btn-ghost btn-sm" data-goto="cash" type="button">Open</button>
+            <h3 class="title-md">Low stock</h3>
+            <button class="btn btn-ghost btn-sm" data-goto="inventory" type="button">Inventory</button>
           </div>
-          <div id="cashList"></div>
+          <div id="lowStockList"></div>
         </div>
       </div>
     </section>
@@ -268,55 +268,6 @@
           <h3 class="title-md mb-16">Recent stock movements</h3>
           <div id="moveList" class="stack gap-8"></div>
         </div>
-      </div>
-    </section>
-
-    <!-- exit verify -->
-    <section class="panel" data-panel="exit">
-      <div class="grid grid-2">
-        <div class="card card-pad">
-          <h3 class="title-md mb-16">Scan the exit pass</h3>
-          <div class="qr-scan-box" id="qrBox">
-            <div id="qrMount"></div>
-            <div class="grid"></div>
-            <div class="beam"></div>
-          </div>
-          <div class="row gap-10 mt-16">
-            <button class="btn btn-ghost grow" id="btnQrCam" type="button"></button>
-          </div>
-          <div class="field mt-16">
-            <label for="qrManual">Or paste the pass code</label>
-            <input class="input mono" id="qrManual" placeholder="S2GO1:..." />
-          </div>
-          <button class="btn btn-primary btn-block" id="qrGo" type="button"></button>
-        </div>
-        <div class="card card-pad center">
-          <div id="verdictHost" class="grow center" style="display:grid">
-            <div class="stack gap-10" style="justify-items:center">
-              <div class="empty-orb" style="width:88px;height:88px"></div>
-              <p class="title-md">Ready to verify</p>
-              <p class="text-dim text-sm">Scan the customer's exit pass. Each pass works exactly once.</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- cash -->
-    <section class="panel" data-panel="cash">
-      <div class="card card-pad mb-16">
-        <div class="grid" style="grid-template-columns:1fr auto;gap:12px;align-items:end">
-          <div class="field" style="margin:0">
-            <label for="cashOrder">Confirm a cash order number</label>
-            <input class="input mono" id="cashOrder" placeholder="CEN-O000001" />
-          </div>
-          <button class="btn btn-primary" id="cashGo" type="button"></button>
-        </div>
-        <p class="err-text hidden" id="cashErr"></p>
-      </div>
-      <div class="card card-pad">
-        <h3 class="title-md mb-16">Waiting for cash</h3>
-        <div class="table-wrap"><table class="tbl" id="cashTable"></table></div>
       </div>
     </section>
 

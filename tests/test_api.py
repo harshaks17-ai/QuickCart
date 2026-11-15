@@ -205,32 +205,39 @@ def test_online_payment_flow_and_exit_pass(client, customer):
     assert again.json()["bill"]["bill_no"] == paid["bill"]["bill_no"]
 
 
-def test_exit_pass_is_single_use(client, customer, staff, branch):
+def test_exit_pass_is_single_use(client, customer, gate, branch):
     body = pay_order(client, customer, branch=branch)
     confirm(client, customer, body["payment"])
     code = client.get("/api/orders/" + body["order"]["order_id"], headers=customer).json()["exit_token"]["code"]
 
-    first = client.post("/api/staff/exit/verify", json={"code": code}, headers=staff)
+    first = client.post("/api/staff/exit/verify", json={"code": code}, headers=gate)
     assert first.status_code == 200
     assert first.json()["valid"] is True
     assert first.json()["bill_no"]
+    # the gate desk sees the itemised basket, not just a green tick
+    assert first.json()["items"]
+    assert first.json()["item_count"] == len(first.json()["items"])
 
-    second = client.post("/api/staff/exit/verify", json={"code": code}, headers=staff)
+    second = client.post("/api/staff/exit/verify", json={"code": code}, headers=gate)
     assert second.status_code == 409
     assert second.json()["error"]["code"] == "exit_token_used"
+    # a refused scan still carries the basket, so the desk can see what the
+    # customer is carrying
+    assert second.json()["error"]["details"]["items"]
+    assert second.json()["error"]["details"]["order_no"]
 
 
-def test_tampered_exit_pass_rejected(client, customer, staff, branch):
+def test_tampered_exit_pass_rejected(client, customer, gate, branch):
     body = pay_order(client, customer, branch=branch)
     confirm(client, customer, body["payment"])
     code = client.get("/api/orders/" + body["order"]["order_id"], headers=customer).json()["exit_token"]["code"]
     payload, sig = code.split(".")
     tampered = payload + "." + ("A" * len(sig))
-    res = client.post("/api/staff/exit/verify", json={"code": tampered}, headers=staff)
+    res = client.post("/api/staff/exit/verify", json={"code": tampered}, headers=gate)
     assert res.status_code == 404
 
 
-def test_cash_order_needs_staff_confirmation(client, customer, staff, branch):
+def test_cash_order_needs_staff_confirmation(client, customer, cashier, branch):
     client.post("/api/cart/select-branch", json={"branch_id": branch["id"]}, headers=customer)
     for code in codes_at(client, branch["id"], 2, customer):
         client.post("/api/cart/items", json={"barcode": code, "qty": 1}, headers=customer)
@@ -245,11 +252,11 @@ def test_cash_order_needs_staff_confirmation(client, customer, staff, branch):
     detail = client.get("/api/orders/" + order["order_id"], headers=customer).json()
     assert detail["status"] == "cash_pending"
 
-    confirmed = client.post("/api/staff/cash/confirm", json={"order_no": order["order_no"]}, headers=staff)
+    confirmed = client.post("/api/staff/cash/confirm", json={"order_no": order["order_no"]}, headers=cashier)
     assert confirmed.status_code == 200
     assert confirmed.json()["exit_code"]
 
-    repeat = client.post("/api/staff/cash/confirm", json={"order_no": order["order_no"]}, headers=staff)
+    repeat = client.post("/api/staff/cash/confirm", json={"order_no": order["order_no"]}, headers=cashier)
     assert repeat.status_code == 200  # idempotent
 
 
@@ -477,6 +484,31 @@ def test_role_isolation(client, customer, staff):
     ).status_code == 403
     assert client.get("/api/cart").status_code == 401
     assert client.post("/api/auth/login", json={"identifier": "a@b.c", "password": "x"}).status_code in (401, 422)
+
+
+def test_gate_and_cashier_desks_are_separate(client, staff, gate, cashier):
+    """The exit gate and the cash counter are separate logins.
+
+    A store account must not be able to approve an exit or close a cash
+    order, and neither desk may reach the other's endpoints.
+    """
+    fake = "S2GO1:0123456789abcdef0123456789abcdef"
+    fake_order = "DM-AHM-01-O999999"
+
+    # the store console cannot verify exits
+    assert client.post("/api/staff/exit/verify", json={"code": fake}, headers=staff).status_code == 403
+    # nor close a cash order
+    assert client.post("/api/staff/cash/confirm", json={"order_no": fake_order}, headers=staff).status_code == 403
+    assert client.get("/api/staff/pending-cash", headers=staff).status_code == 403
+    # nor read the gate's scan history
+    assert client.get("/api/staff/exit/history", headers=staff).status_code == 403
+
+    # the cashier cannot approve an exit
+    assert client.post("/api/staff/exit/verify", json={"code": fake}, headers=cashier).status_code == 403
+    # the gate cannot close a cash order
+    assert client.post("/api/staff/cash/confirm", json={"order_no": fake_order}, headers=gate).status_code == 403
+    assert client.get("/api/staff/pending-cash", headers=cashier).status_code == 200
+    assert client.get("/api/staff/exit/history", headers=gate).status_code == 200
 
 
 def test_other_customer_cannot_read_bill(client, customer):

@@ -9,16 +9,15 @@
     inventory: null,
     offers: [],
     offerPicks: [],
-    scanner: null,
-    camOn: false,
     rsScanner: null,
     rsCamOn: false,
   };
 
+  /* The exit gate and the cash counter are separate desks with their own
+     logins (see /exit.html and /cash.html). The store console handles the
+     shelf only, so neither of them appears here. */
   const NAV = [
     ["overview", "chart", "Overview"],
-    ["exit", "qr", "Exit verification"],
-    ["cash", "cash", "Cash counter"],
     ["inventory", "box", "Inventory"],
     ["offers", "tag", "Offers"],
     ["restock", "plus", "Restock"],
@@ -27,8 +26,6 @@
 
   const PANEL_SUB = {
     overview: "Branch operations at a glance",
-    exit: "Verify the customer's exit pass",
-    cash: "Cash payments waiting to be confirmed",
     inventory: "What is on your shelves",
     offers: "Price promotions for this branch",
     restock: "Receive stock and see movements",
@@ -55,10 +52,6 @@
     $("#btnOutM").addEventListener("click", logout);
     $("#btnOut").addEventListener("click", logout);
     $("#btnRefresh").addEventListener("click", () => renderPanel(state.panel));
-    $("#btnQrCam").addEventListener("click", toggleCam);
-    $("#qrGo").addEventListener("click", () => verify($("#qrManual").value.trim()));
-    $("#qrManual").addEventListener("keydown", (e) => { if (e.key === "Enter") verify($("#qrManual").value.trim()); });
-    $("#cashGo").addEventListener("click", confirmCashByNo);
     $("#rsGo").addEventListener("click", doRestock);
     $("#btnRsCam").addEventListener("click", toggleRsCam);
     $("#btnRestock").addEventListener("click", () => go("restock"));
@@ -85,7 +78,6 @@
     setInterval(() => {
       if ($("#app").hidden || document.visibilityState !== "visible") return;
       if (state.panel === "overview") loadOverview(true);
-      else if (state.panel === "cash") loadCash();
     }, 15000);
 
     if (session.access) {
@@ -105,9 +97,6 @@
     $("#gGo").innerHTML = icon("shield") + "<span>Sign in</span>";
     $("#btnOut").innerHTML = icon("logout") + "<span>Sign out</span>";
     $("#btnRefresh").innerHTML = icon("refresh") + "<span>Refresh</span>";
-    $("#btnQrCam").innerHTML = icon("camera") + "<span>Start camera</span>";
-    $("#qrGo").innerHTML = icon("checkCircle") + "<span>Verify pass</span>";
-    $("#cashGo").innerHTML = icon("check") + "<span>Confirm cash</span>";
     $("#rsGo").innerHTML = icon("plus") + "<span>Add to stock</span>";
     $("#btnRestock").innerHTML = icon("plus") + "<span>Restock item</span>";
     $("#btnRsCam").innerHTML = icon("camera") + "<span>Scan barcode</span>";
@@ -201,7 +190,7 @@
   async function logout() {
     try { await post("/api/auth/logout", { refresh_token: session.refresh }); } catch (e) {}
     session.clear();
-    stopCam();
+    stopRsCam();
     location.reload();
   }
 
@@ -221,8 +210,6 @@
     if (key === "overview") return loadOverview();
     if (key === "inventory") return loadInventory();
     if (key === "offers") return loadOffers();
-    if (key === "exit") return startCam();
-    if (key === "cash") return loadCash();
     if (key === "sales") return loadSales();
     if (key === "restock") return loadMovements();
   }
@@ -230,15 +217,15 @@
   /* -------------------------------------------------------------- overview */
   async function loadOverview(silent) {
     try {
-      const [sum, top, cash] = await Promise.all([
+      const [sum, top, inv] = await Promise.all([
         get("/api/staff/summary"),
         get("/api/staff/top-sellers?days=30&limit=6"),
-        get("/api/staff/pending-cash"),
+        get("/api/staff/inventory"),
       ]);
       const tiles = [
         ["box", "Skus live", String(sum.branch_name), ""],
         ["cash", "Revenue today", rupee(sum.revenue_today_paise), sum.orders_today + " paid orders", "cyan"],
-        ["clock", "Cash pending", String(sum.pending_cash_count), "waiting at the counter", "amber"],
+        ["clock", "Stock units", String(inv.total_stock), "across " + inv.total_skus + " skus", "amber"],
         ["alert", "Low stock", String(sum.low_stock_count), "items to reorder", "lime"],
       ];
       S.clear($("#statTiles")).innerHTML = tiles.map(([ic, k, v, s, tone]) =>
@@ -254,7 +241,12 @@
         Math.round((t.units_sold / max) * 100) + "%;animation-delay:" + i * 70 + "ms\"></div></div></div>").join("")
         : '<p class="text-dim text-sm">No sales in this window yet.</p>';
 
-      renderCashTable(cash);
+      const low = (inv.items || []).filter((i) => i.is_low).slice(0, 6);
+      S.clear($("#lowStockList")).innerHTML = low.length ? low.map((i) =>
+        '<div class="row between text-sm" style="padding:5px 0"><span>' +
+        '<b>' + esc(i.name) + '</b><br><small class="text-dim mono">' + esc(i.barcode) + "</small></span>" +
+        '<span class="badge badge-warn">' + i.stock_qty + " left</span></div>").join("")
+        : '<p class="text-dim text-sm">Nothing is running low. The shelf is healthy.</p>';
     } catch (e) {
       if (!silent) toast(e.message, "err");
     }
@@ -370,33 +362,6 @@
     }
   }
 
-  /* ------------------------------------------------------------------ exit */
-  async function startCam() {
-    if (state.camOn || !("Html5Qrcode" in window)) return;
-    try {
-      state.scanner = new Html5Qrcode("qrMount", { verbose: false });
-      await state.scanner.start({ facingMode: "environment" },
-        { fps: 10, qrbox: { width: 240, height: 240 }, aspectRatio: 1 }, onQr, () => {});
-      state.camOn = true;
-      $("#btnQrCam").innerHTML = icon("camera") + "<span>Stop camera</span>";
-    } catch (e) {
-      toast("Camera unavailable. Paste the pass code instead.", "info", 4200);
-    }
-  }
-
-  function stopCam() {
-    if (state.scanner && state.camOn) {
-      state.scanner.stop().catch(() => {}).then(() => state.scanner.clear()).catch(() => {});
-    }
-    state.scanner = null;
-    state.camOn = false;
-  }
-
-  function toggleCam() {
-    if (state.camOn) { stopCam(); $("#btnQrCam").innerHTML = icon("camera") + "<span>Start camera</span>"; }
-    else startCam();
-  }
-
   /* ------------------------------------------------------- restock camera */
   /* Restock works by scanning only: the barcode comes off the product,
      never a typed field, so wrong-item restocks cannot happen. */
@@ -434,101 +399,6 @@
     toast("Scanned " + code, "ok", 1600);
     stopRsCam();
     $("#btnRsCam").innerHTML = icon("camera") + "<span>Scan barcode</span>";
-  }
-
-  function onQr(text) {
-    const code = String(text || "").trim();
-    if (!code) return;
-    S.haptics(20);
-    verify(code);
-  }
-
-  async function verify(code) {
-    if (!code) { toast("Scan or paste a pass first", "info"); return; }
-    const host = $("#verdictHost");
-    host.innerHTML = '<div class="stack gap-10" style="justify-items:center"><div class="spinner spinner-lg"></div><p class="text-dim text-sm">Checking the pass</p></div>';
-    try {
-      const res = await post("/api/staff/exit/verify", { code: code });
-      const items = (res.items || []).map((i) =>
-        '<div class="row between text-sm" style="padding:4px 0"><span>' + esc(i.name) +
-        ' <span class="text-dim">x' + i.qty + '</span></span><span class="mono">' +
-        rupee(i.total_paise) + "</span></div>").join("")
-        || "<p class='text-dim text-sm'>No items on this bill.</p>";
-      host.innerHTML =
-        '<div class="verdict ok"><div class="v-ic">' + icon("check") + "</div>" +
-        "<h3>Exit approved</h3><p class='text-sm'>" + esc(res.message) + "</p>" +
-        "<div class='grid' style='gap:8px;margin-top:16px;text-align:left'>" +
-        kv("Order", res.order_no) + kv("Bill", res.bill_no) + kv("Customer", res.customer_name) +
-        kv("Paid via", res.paid_via) + kv("Items", res.item_count) + kv("Total", rupee(res.total_paise)) +
-        "</div><div class='divider'></div><div style='text-align:left'>" + items + "</div></div>";
-      S.haptics(40);
-      toast("Exit approved", "ok");
-      loadOverview();
-    } catch (e) {
-      host.innerHTML =
-        '<div class="verdict bad"><div class="v-ic">' + icon("x") + "</div>" +
-        "<h3>Do not allow exit</h3><p class='text-sm'>" + esc(e.message) + "</p>" +
-        "<small class='text-dim'>Code: " + esc(String(e.code || "")) + "</small></div>";
-      S.haptics([30, 60, 30]);
-      toast(e.message, "err", 5000);
-    }
-  }
-
-  function kv(k, v) {
-    return '<div class="row between text-sm"><span class="text-dim">' + esc(k) + "</span><b>" +
-      esc(v == null ? "-" : v) + "</b></div>";
-  }
-
-  /* ------------------------------------------------------------------ cash */
-  async function loadCash() {
-    try {
-      renderCashTable(await get("/api/staff/pending-cash"));
-    } catch (e) { toast(e.message, "err"); }
-  }
-
-  function renderCashTable(list) {
-    const table = S.clear($("#cashTable"));
-    table.innerHTML = "<thead><tr><th>Order</th><th>When</th><th class='num'>Items</th><th class='num'>Amount</th><th></th></tr></thead>";
-    const body = el("tbody");
-    if (!list.length) {
-      body.innerHTML = '<tr><td colspan="5" class="text-dim center-text" style="padding:26px">Cash counter is clear.</td></tr>';
-    }
-    list.forEach((o) => {
-      const tr = el("tr");
-      tr.innerHTML =
-        "<td class='mono'>" + esc(o.order_no) + "</td>" +
-        "<td class='text-sm text-dim'>" + esc(date(o.placed_at, true)) + "</td>" +
-        "<td class='num'>" + o.item_count + "</td>" +
-        "<td class='num'><b>" + rupee(o.total_paise) + "</b></td>" +
-        "<td><div class='row-actions'><button class='btn btn-primary btn-sm' type='button'>Confirm cash</button></div></td>";
-      tr.querySelector("button").addEventListener("click", () => confirmCash(o.order_no));
-      body.appendChild(tr);
-    });
-    table.appendChild(body);
-  }
-
-  async function confirmCashByNo() {
-    const v = $("#cashOrder").value.trim();
-    if (!v) { toast("Enter an order number", "info"); return; }
-    await confirmCash(v.toUpperCase());
-  }
-
-  async function confirmCash(orderNo) {
-    const err = $("#cashErr");
-    err.classList.add("hidden");
-    try {
-      const res = await post("/api/staff/cash/confirm", { order_no: orderNo });
-      toast(res.message, "ok", 4200);
-      $("#cashOrder").value = "";
-      loadCash();
-      loadOverview();
-      return res;
-    } catch (e) {
-      err.textContent = e.message;
-      err.classList.remove("hidden");
-      toast(e.message, "err", 4600);
-      throw e;
-    }
   }
 
   /* ----------------------------------------------------------------- sales */

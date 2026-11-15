@@ -11,13 +11,23 @@ class AppError(Exception):
     code: str = "bad_request"
     message: str = "Request could not be processed."
 
-    def __init__(self, message: str | None = None, code: str | None = None, status_code: int | None = None):
+    def __init__(
+        self,
+        message: str | None = None,
+        code: str | None = None,
+        status_code: int | None = None,
+        details: object | None = None,
+    ):
         if message is not None:
             self.message = message
         if code is not None:
             self.code = code
         if status_code is not None:
             self.status_code = status_code
+        # extra context the desk can still show even though the request failed:
+        # a rejected exit pass carries the bill it belongs to, so the gate
+        # staff sees what the customer is carrying instead of a bare error
+        self.details = details
         super().__init__(self.message)
 
 
@@ -83,7 +93,10 @@ def error_payload(code: str, message: str, details: object | None = None) -> dic
 
 
 async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
-    return JSONResponse(status_code=exc.status_code, content=error_payload(exc.code, exc.message))
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=error_payload(exc.code, exc.message, getattr(exc, "details", None)),
+    )
 
 
 async def validation_error_handler(_: Request, exc: Exception) -> JSONResponse:

@@ -143,10 +143,20 @@ st, staff = req("/api/auth/login", "POST", {"identifier": "store@scan2go.test", 
 check("staff login", st == 200)
 stt = staff["access_token"]
 
-st, v1 = req("/api/staff/exit/verify", "POST", {"code": exit_code}, stt)
+st, gate = req("/api/auth/login", "POST", {"identifier": "9000000005", "password": PASSWORD})
+check("gate login", st == 200)
+gt = gate["access_token"]
+
+# the desks are separate logins: a store account cannot approve an exit
+st, v0 = req("/api/staff/exit/verify", "POST", {"code": exit_code}, stt)
+check("store staff blocked from the exit gate", st == 403, str(st))
+
+st, v1 = req("/api/staff/exit/verify", "POST", {"code": exit_code}, gt)
 check("exit verify accepted", st == 200 and v1.get("valid"), str(v1)[:120])
-st, v2 = req("/api/staff/exit/verify", "POST", {"code": exit_code}, stt)
+check("exit verify shows the basket", bool(v1.get("items")), str(v1.get("items"))[:80])
+st, v2 = req("/api/staff/exit/verify", "POST", {"code": exit_code}, gt)
 check("second verify rejected", st == 409, str(v2)[:100])
+check("refusal still shows the basket", bool((v2.get("error") or {}).get("details", {}).get("items")))
 
 # short QR form should also be single use
 st, admin = req("/api/auth/login", "POST", {"identifier": "admin@scan2go.test", "password": PASSWORD})
