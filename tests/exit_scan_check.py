@@ -73,6 +73,8 @@ branch_id = store_user["branch_id"]
 print("\n=== customer scans items and pays ===")
 st, cart = req("/api/cart/select-branch", "POST", {"branch_id": branch_id}, cust)
 check("select branch", st == 200, str(cart)[:120])
+# start from an empty basket: a barcode may only be scanned once per basket
+req("/api/cart", "DELETE", None, cust)
 st, found = req(f"/api/products/search?branch_id={branch_id}&q=&limit=3", "GET", None, cust)
 codes = [i["barcode"] for i in found.get("items", [])][:3]
 for c in codes:
@@ -124,6 +126,7 @@ for n in range(2, 7):
 print("\n=== a different customer is not locked out ===")
 # the first basket became an order, so start a fresh one
 st, _ = req("/api/cart/select-branch", "POST", {"branch_id": branch_id}, cust)
+req("/api/cart", "DELETE", None, cust)
 for c in codes:
     req("/api/cart/items", "POST", {"barcode": c, "qty": 1}, cust)
 st, res2 = req("/api/checkout", "POST",

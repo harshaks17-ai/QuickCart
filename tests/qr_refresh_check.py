@@ -98,6 +98,8 @@ bid = su["branch_id"]
 
 def place_order() -> str:
     req("/api/cart/select-branch", "POST", {"branch_id": bid}, cust)
+    # start from an empty basket: a barcode may only be scanned once per basket
+    req("/api/cart", "DELETE", None, cust)
     _, found = req(f"/api/products/search?branch_id={bid}&q=&limit=2", "GET", None, cust)
     codes = [i["barcode"] for i in found.get("items", [])][:2]
     for c in codes:
