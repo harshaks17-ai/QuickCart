@@ -28,7 +28,7 @@
     <div class="card card-pad">
       <div class="field">
         <label for="gId">Mobile or email</label>
-        <input class="input" id="gId" autocomplete="username" placeholder="your staff id or email" autocomplete="username" />
+        <input class="input" id="gId" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="your staff id or email" />
       </div>
       <div class="field">
         <label for="gPw">Password</label>
@@ -36,12 +36,18 @@
       </div>
       <p class="err-text hidden" id="gErr"></p>
       <button class="btn btn-primary btn-block btn-lg mt-8" id="gGo" type="button"></button>
+      <p class="hint center-text mt-8">Password is case-sensitive — check the first letter.</p>
+      <div class="row gap-8 mt-12">
+        <button class="btn btn-ghost btn-sm grow gate-user" data-fill="9000000002" type="button">Fill store account</button>
+      </div>
       <div class="divider"></div>
     </div>
 
     <div class="row gap-10 mt-16 center">
       <a class="btn btn-ghost btn-sm" href="/">Customer app</a>
       <a class="btn btn-ghost btn-sm" href="/admin.html">Admin console</a>
+      <a class="btn btn-ghost btn-sm" href="/exit.html">Exit gate</a>
+      <a class="btn btn-ghost btn-sm" href="/cash.html">Cash counter</a>
     </div>
   </div>
 </div>
@@ -75,6 +81,11 @@
         <h1 id="pTitle">Overview</h1>
         <p class="sub" id="pSub">Branch operations at a glance</p>
       </div>
+      <div class="acct" id="acctChip" title="Your console account">
+        <span class="acct-av" id="acctAv">?</span>
+        <span class="acct-meta"><b id="acctName">-</b><small id="acctRole">-</small></span>
+      </div>
+      <button class="icon-btn sm" id="btnOutM" type="button" aria-label="Sign out"></button>
       <button class="btn btn-ghost btn-sm" id="btnRefresh" type="button"></button>
     </header>
 
@@ -93,10 +104,10 @@
         </div>
         <div class="card card-pad">
           <div class="row between mb-16">
-            <h3 class="title-md">Cash counter queue</h3>
-            <button class="btn btn-ghost btn-sm" data-goto="cash" type="button">Open</button>
+            <h3 class="title-md">Low stock</h3>
+            <button class="btn btn-ghost btn-sm" data-goto="inventory" type="button">Inventory</button>
           </div>
-          <div id="cashList"></div>
+          <div id="lowStockList"></div>
         </div>
       </div>
     </section>
@@ -126,6 +137,81 @@
         </div>
         <div class="table-wrap"><table class="tbl" id="invTable"></table></div>
       </div>
+      <div class="card card-pad mt-16">
+        <h3 class="title-md mb-8">Add a product to the shelf</h3>
+        <p class="text-dim text-sm mb-16">Creates the catalogue entry and stocks it at this
+          branch in one go. A barcode that already belongs to this supermarket is simply stocked;
+          one owned by another supermarket is refused.</p>
+        <div class="grid grid-3">
+          <div class="field"><label for="npBarcode">Barcode</label><input class="input mono" id="npBarcode" placeholder="8901234567890" inputmode="numeric" /></div>
+          <div class="field"><label for="npName">Product name</label><input class="input" id="npName" placeholder="Amul Butter 100 g" /></div>
+          <div class="field"><label for="npBrand">Brand</label><input class="input" id="npBrand" placeholder="Amul" /></div>
+          <div class="field"><label for="npCategory">Category</label><input class="input" id="npCategory" value="General" /></div>
+          <div class="field"><label for="npGst">GST percent</label><input class="input" id="npGst" type="number" value="5" min="0" max="28" /></div>
+          <div class="field"><label for="npUnit">Unit</label>
+            <select class="input" id="npUnit">
+              <option value="pc">Piece</option>
+              <option value="kg">Kilogram</option>
+              <option value="g">Gram</option>
+              <option value="l">Litre</option>
+              <option value="ml">Millilitre</option>
+              <option value="pack">Pack</option>
+            </select>
+          </div>
+          <div class="field"><label for="npMrp">MRP (paise)</label><input class="input" id="npMrp" type="number" value="10000" min="0" /></div>
+          <div class="field"><label for="npPrice">Shelf price (paise, blank keeps MRP)</label><input class="input" id="npPrice" type="number" min="0" placeholder="e.g. 2800 = Rs 28" /></div>
+          <div class="field"><label for="npStock">Opening stock</label><input class="input" id="npStock" type="number" value="12" min="0" /></div>
+          <div class="field"><label for="npLow">Low-stock alert at</label><input class="input" id="npLow" type="number" value="5" min="0" /></div>
+          <div class="field"><label for="npWeight">Weight (grams)</label><input class="input" id="npWeight" type="number" min="0" placeholder="e.g. 100 for 100 g butter" /></div>
+          <div class="field"><label for="npMfg">Manufactured date</label><input class="input" id="npMfg" type="date" /></div>
+          <div class="field"><label for="npExp">Expiry date</label><input class="input" id="npExp" type="date" /></div>
+        </div>
+        <p class="err-text hidden" id="npErr"></p>
+        <button class="btn btn-primary" id="npGo" type="button"></button>
+      </div>
+    </section>
+
+    <!-- offers -->
+    <section class="panel" data-panel="offers">
+      <div class="card card-pad mb-16">
+        <h3 class="title-md mb-8">Create an offer</h3>
+        <p class="text-dim text-sm mb-16">Offers run at this branch only. Pick the discounted items
+          from your own shelf so a scan always finds the stock behind the offer.</p>
+        <div class="grid grid-3">
+          <div class="field"><label for="ofName">Offer name</label><input class="input" id="ofName" placeholder="Weekend saver" /></div>
+          <div class="field"><label for="ofType">Type</label>
+            <select class="input" id="ofType">
+              <option value="percent">Percent off</option>
+              <option value="flat">Flat amount off</option>
+              <option value="buy_x_get_y">Buy X get Y free</option>
+              <option value="combo">Combo price</option>
+            </select>
+          </div>
+          <div class="field" data-tfield="percent"><label for="ofPct">Discount percent</label><input class="input" id="ofPct" type="number" min="1" max="100" value="10" /></div>
+          <div class="field hidden" data-tfield="flat"><label for="ofFlat">Discount (paise)</label><input class="input" id="ofFlat" type="number" min="0" value="1000" placeholder="1000 = Rs 10" /></div>
+          <div class="field hidden" data-tfield="buy_x_get_y"><label for="ofBuy">Buy quantity</label><input class="input" id="ofBuy" type="number" min="1" value="3" /></div>
+          <div class="field hidden" data-tfield="buy_x_get_y"><label for="ofGet">Free quantity</label><input class="input" id="ofGet" type="number" min="1" value="1" /></div>
+          <div class="field hidden" data-tfield="combo"><label for="ofCombo">Combo price (paise)</label><input class="input" id="ofCombo" type="number" min="0" value="9000" placeholder="9000 = Rs 90" /></div>
+          <div class="field"><label for="ofMax">Discount cap (paise, optional)</label><input class="input" id="ofMax" type="number" min="0" placeholder="e.g. 5000" /></div>
+          <div class="field"><label>&nbsp;</label>
+            <div class="row gap-10" style="line-height:36px">
+              <button class="switch" id="ofStack" type="button" aria-label="Stackable with other offers"></button>
+              <span class="text-sm text-dim">Stackable</span>
+            </div>
+          </div>
+        </div>
+        <div class="field" style="margin-top:8px">
+          <label for="ofSearch">Items on the offer</label>
+          <input class="input" id="ofSearch" placeholder="Search the shelf to add items" autocomplete="off" />
+          <div class="row gap-8 wrapline mt-8 hidden" id="ofChips"></div>
+          <div class="stack gap-4 mt-8" id="ofPicker"></div>
+        </div>
+        <p class="err-text hidden" id="ofErr"></p>
+        <button class="btn btn-primary mt-8" id="ofGo" type="button"></button>
+      </div>
+      <div class="card card-pad">
+        <div class="table-wrap"><table class="tbl" id="oTable"></table></div>
+      </div>
     </section>
 
     <!-- restock -->
@@ -133,9 +219,17 @@
       <div class="grid grid-2">
         <div class="card card-pad">
           <h3 class="title-md mb-16">Restock an item</h3>
-          <div class="field">
-            <label for="rsBarcode">Barcode</label>
-            <input class="input mono" id="rsBarcode" placeholder="8901234567890" inputmode="numeric" />
+          <div class="qr-scan-box" style="min-height:120px">
+            <div id="rsMount"></div>
+            <div class="grid"></div>
+            <div class="beam"></div>
+          </div>
+          <div class="row gap-10 mt-12">
+            <button class="btn btn-ghost grow" id="btnRsCam" type="button"></button>
+          </div>
+          <div class="field mt-12">
+            <label for="rsBarcode">Barcode (scan the product)</label>
+            <input class="input mono" id="rsBarcode" placeholder="Scan to fill" inputmode="numeric" readonly />
           </div>
           <div class="field">
             <label for="rsQty">Quantity received</label>
@@ -149,6 +243,14 @@
             <div class="field">
               <label for="rsBatch">Batch (optional)</label>
               <input class="input" id="rsBatch" placeholder="B-2401" />
+            </div>
+            <div class="field">
+              <label for="rsWeight">Weight in grams (optional)</label>
+              <input class="input" id="rsWeight" type="number" min="0" placeholder="e.g. 500" />
+            </div>
+            <div class="field">
+              <label for="rsMfg">Manufactured (optional)</label>
+              <input class="input" id="rsMfg" type="date" />
             </div>
             <div class="field">
               <label for="rsExpiry">Expiry (optional)</label>
@@ -166,56 +268,6 @@
           <h3 class="title-md mb-16">Recent stock movements</h3>
           <div id="moveList" class="stack gap-8"></div>
         </div>
-      </div>
-    </section>
-
-    <!-- exit verify -->
-    <section class="panel" data-panel="exit">
-      <div class="grid grid-2">
-        <div class="card card-pad">
-          <h3 class="title-md mb-16">Scan the exit pass</h3>
-          <div class="qr-scan-box" id="qrBox">
-            <div id="qrMount"></div>
-            <div class="grid"></div>
-            <div class="beam"></div>
-          </div>
-          <div class="row gap-10 mt-16">
-            <button class="btn btn-ghost grow" id="btnQrCam" type="button"></button>
-            <button class="btn btn-ghost grow" id="btnQrTorch" type="button"></button>
-          </div>
-          <div class="field mt-16">
-            <label for="qrManual">Or paste the pass code</label>
-            <input class="input mono" id="qrManual" placeholder="S2GO1:..." />
-          </div>
-          <button class="btn btn-primary btn-block" id="qrGo" type="button"></button>
-        </div>
-        <div class="card card-pad center">
-          <div id="verdictHost" class="grow center" style="display:grid">
-            <div class="stack gap-10" style="justify-items:center">
-              <div class="empty-orb" style="width:88px;height:88px"></div>
-              <p class="title-md">Ready to verify</p>
-              <p class="text-dim text-sm">Scan the customer's exit pass. Each pass works exactly once.</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- cash -->
-    <section class="panel" data-panel="cash">
-      <div class="card card-pad mb-16">
-        <div class="grid" style="grid-template-columns:1fr auto;gap:12px;align-items:end">
-          <div class="field" style="margin:0">
-            <label for="cashOrder">Confirm a cash order number</label>
-            <input class="input mono" id="cashOrder" placeholder="CEN-O000001" />
-          </div>
-          <button class="btn btn-primary" id="cashGo" type="button"></button>
-        </div>
-        <p class="err-text hidden" id="cashErr"></p>
-      </div>
-      <div class="card card-pad">
-        <h3 class="title-md mb-16">Waiting for cash</h3>
-        <div class="table-wrap"><table class="tbl" id="cashTable"></table></div>
       </div>
     </section>
 

@@ -17,6 +17,7 @@
     scanner: null,
     cameraOn: false,
     facing: "environment",
+    streamAspect: 0,
     lastCode: "",
     lastScanAt: 0,
     pendingOrder: null,
@@ -27,9 +28,28 @@
   };
 
   /* ================================================================ splash */
+  /* First visit plays the full intro (tile pops, ring draws, bars grow,
+     beam sweeps, wordmark rises). Repeat visits show the finished logo
+     straight away and only keep the beam moving. Tapping the logo replays. */
   function runSplash() {
-    $("#splashMark").innerHTML = S.logo({ id: "sp", accent: "#FF5A1F", accent2: "#0E8F8F" });
-    $("#authMark").innerHTML = S.logo({ id: "au", accent: "#FF5A1F", accent2: "#0E8F8F", spin: false });
+    let seen = false;
+    try { seen = localStorage.getItem("qc-intro-seen") === "1"; } catch (e) { /* private mode */ }
+    if (!seen) {
+      try { localStorage.setItem("qc-intro-seen", "1"); } catch (e) { /* ignore */ }
+    }
+
+    $("#splashMark").innerHTML = seen
+      ? S.logo({ id: "sp", spin: false })
+      : S.logo({ id: "sp", anim: true });
+    $("#authMark").innerHTML = S.logo({ id: "au", spin: false });
+
+    const splash = $("#splash");
+    splash.classList.toggle("seen", seen);
+    $("#splashMark").addEventListener("click", () => {
+      try { localStorage.removeItem("qc-intro-seen"); } catch (e) { /* ignore */ }
+      location.reload();
+    });
+
     const steps = ["Waking the scanners", "Loading store catalogue", "Securing the payment line", "Ready"];
     let i = 0;
     const tick = setInterval(() => {
@@ -40,60 +60,53 @@
     return new Promise((resolve) => {
       setTimeout(() => {
         clearInterval(tick);
-        const splash = $("#splash");
         splash.classList.add("done");
         // take it out of the layout once faded, otherwise its animated bar can
         // leave a couple of phantom pixels of horizontal scroll behind
         setTimeout(() => { splash.style.display = "none"; resolve(); }, 520);
-      }, 1900);
+      }, seen ? 1000 : 2800);
     });
   }
 
   /* ================================================================ views */
-  const VIEW_STACK_LIMIT = 12;
-  let suppressPop = false;
-
-  /* Push a history entry per view so the Android back button and the browser
-     back button walk through the app instead of leaving it. */
-  function pushView(name) {
-    try {
-      if (!history.state || history.state.v !== name) {
-        history.pushState({ v: name, t: Date.now() }, "", location.pathname + "?v=" + name);
-      }
-    } catch (e) { /* history unavailable */ }
-  }
+  /* One browser history entry per screen. The first screen replaces the
+     entry the app loaded at, so the very first hardware back exits the app
+     cleanly instead of stepping through a phantom screen. Every deeper
+     navigation pushes, so the phone's back button (or the in-app arrow)
+     walks the picker, the scanner, the cart and the bill in reverse order. */
+  let viewDepth = 0; // which of our history entries is on screen right now
 
   function goBack() {
-    const prev = viewHistory[0];
-    if (prev) {
-      // we own the stack; history.back() only keeps the browser entry in step
-      viewHistory.shift();
-      suppressPop = true;
-      try { history.back(); } catch (e) {}
-      setTimeout(() => { suppressPop = false; }, 320);
-      show(prev, true);
+    // pickers are top-level: never bounce back to the location page; city
+    // changes happen only from the profile.
+    if (state.view === "cities" || state.view === "stores") {
+      if (state.view === "stores") show("profile");
       return;
     }
-    // at the root of the app: send them somewhere useful, never out
-    if (state.view === "scan") { show("branches"); return; }
-    if (state.view === "cities") { show("profile"); return; }
-    show(session.branch ? "branches" : "cities");
+    // the browser stack is the only stack: one back() and the popstate
+    // handler lands us on the screen we came from. At the root there is
+    // nothing behind this screen — the hardware button leaves the app.
+    if (viewDepth > 0) {
+      try { history.back(); } catch (e) {}
+      return;
+    }
+    if (state.view !== "cities" && state.view !== "auth") show("cities");
   }
 
-  let viewHistory = [];
-
+  /* The browser or the phone back button moved us. */
   window.addEventListener("popstate", (e) => {
-    const target = (e.state && e.state.v) || null;
-    if (!target || target === state.view) return;
-    // the browser or the phone back button moved us: rebuild our stack so the
-    // next in-app back press steps to the screen we actually came from
-    viewHistory = viewHistory.filter((v) => v !== target);
-    viewHistory.unshift(state.view);
-    if (viewHistory.length > VIEW_STACK_LIMIT) viewHistory.pop();
+    const st = e.state || {};
+    if (typeof st.i !== "number" || !st.v) return; // entry before the app: let it go
+    viewDepth = st.i;
+    let target = st.v;
+    // a placed order has no "pay again" story: backing out of the bill goes
+    // to the scanner rather than re-entering the finished payment screens
+    if ((target === "pay" || target === "checkout") && state.view === "bill") target = "scan";
+    if (target === state.view) return;
     show(target, true);
   });
 
-  function show(name, fromPop) {
+  function show(name, fromPop, opts) {
     const next = $("#view-" + name);
     if (!next) return;
     if (state.view === name) return;
@@ -104,10 +117,21 @@
       setTimeout(() => prev.classList.remove("active", "leaving"), 250);
     }
 
-    if (!fromPop && prev) {
-      viewHistory.unshift(state.view);
-      if (viewHistory.length > VIEW_STACK_LIMIT) viewHistory.pop();
-      pushView(name);
+    if (!fromPop) {
+      try {
+        if (!prev) {
+          // first screen after load: own the entry, depth 0
+          history.replaceState({ v: name, i: 0 }, "", location.pathname + "?v=" + name);
+          viewDepth = 0;
+        } else if (opts && opts.replace) {
+          // a screen that must not re-appear on back (signed in, placed an
+          // order): overwrite the current entry instead of pushing
+          history.replaceState({ v: name, i: viewDepth }, "", location.pathname + "?v=" + name);
+        } else {
+          history.pushState({ v: name, i: viewDepth + 1 }, "", location.pathname + "?v=" + name);
+          viewDepth += 1;
+        }
+      } catch (e) { /* history unavailable */ }
     }
 
     // activate after the outgoing view is gone, and let layout settle
@@ -121,13 +145,32 @@
 
     state.view = name;
     $("#topbar").hidden = !isSignedIn();
+    syncBackButton();
     stopTimers();
   }
 
-  /* The top bar always describes where you are right now. */
+  /* The back arrow is only shown when the browser stack actually has a screen
+     behind this one AND we are not on a top-level picker (city/store), since
+     those are reached only from the profile and must not bounce back to the
+     location page. */
+  function syncBackButton() {
+    const btn = $("#btnBackTop");
+    if (!btn) return;
+    const picker = state.view === "cities" || state.view === "stores";
+    btn.hidden = picker || viewDepth === 0;
+  }
+
+  /* The top bar always describes where you are right now. Long supermarket
+     names step their font down to fit instead of reading "Vijetha Super…". */
   function setBar(title, sub) {
-    $("#barTitle").textContent = title || "QuickCart";
+    const t = $("#barTitle");
+    t.textContent = title || "QuickCart";
     $("#barSub").textContent = sub || "";
+    t.classList.remove("bar-compact", "bar-tiny");
+    if (t.offsetParent && t.scrollWidth > t.clientWidth + 1) {
+      t.classList.add("bar-compact");
+      if (t.scrollWidth > t.clientWidth + 1) t.classList.add("bar-tiny");
+    }
   }
 
   function barFor(name) {
@@ -169,6 +212,7 @@
   function stopTimers() {
     if (state.payPoll) { clearInterval(state.payPoll); state.payPoll = null; }
     if (state.passTimer) { clearInterval(state.passTimer); state.passTimer = null; }
+    if (state.billPoll) { clearInterval(state.billPoll); state.billPoll = null; }
   }
 
   function isSignedIn() {
@@ -182,7 +226,6 @@
     wireAuth();
     wireCities();
     wireStores();
-    wireBranches();
     wireScan();
     wireCheckout();
     wireBill();
@@ -191,12 +234,21 @@
 
     let me = null;
     if (session.access) {
-      try { me = await get("/api/auth/me"); } catch (e) { session.clear(); }
+      try {
+        me = await get("/api/auth/me");
+      } catch (e) {
+        // A network blip at launch must not log the shopper out: the phone is
+        // offline for a second far too often, and re-signing-in every time is
+        // the exact behaviour that made the app feel broken. A dead or revoked
+        // token answers 401/403 — that is the case that clears the session.
+        if (e && (e.status === 401 || e.status === 403)) session.clear();
+        else if (session.user) me = session.user;
+      }
     }
 
     await runSplash();
 
-    if (me) onSignedIn(me);
+    if (me) await onSignedIn(me);
     else show("auth");
 
     loadAuthMethods();
@@ -206,20 +258,20 @@
       stopCamera();
       session.clear();
       toast("Please sign in again", "info");
-      show("auth");
+      show("auth", false, { replace: true });
     });
   }
 
   function icons() {
     const simple = {
-      "#btnBackTop": "arrowLeft", "#ciBack": "arrowLeft", "#btnOrders": "history", "#brBack": "arrowLeft",
-      "#stBack": "arrowLeft", "#coBack": "arrowLeft", "#orBack": "arrowLeft",
-      "#pfBack": "arrowLeft", "#modalX": "x", "#btnPay": "shield",
+      "#btnBackTop": "arrowLeft", "#btnOrders": "history",
+      "#modalX": "x", "#btnPay": "shield",
       "#citySearchIcon": "search", "#storeSearchIcon": "search",
       "#citySearchClear": "x",
       "#pfOrdersIc": "receipt", "#pfStoreIc": "pin", "#pfHelpIc": "info", "#pfOutIc": "logout",
       "#pfChev1": "arrowRight", "#pfChev2": "arrowRight", "#pfChev3": "arrowRight", "#pfChev4": "arrowRight",
       "#scanClose": "x",
+      ".rc-pin": "pin", ".rc-go": "arrowRight",
     };
     Object.keys(simple).forEach((sel) => {
       const node = $(sel);
@@ -232,7 +284,6 @@
       ? '<span class="av-text">' + esc(initials(user.full_name || user.email || user.phone)) + "</span>"
       : icon("user");
 
-    $("#btnStartScan").innerHTML = icon("scan") + "<span>Start scanning</span>";
     $("#btnFlip").innerHTML = icon("camera") + "<span>Flip</span>";
     $("#btnManual").innerHTML = icon("keyboard") + "<span>Type code</span>";
     $("#btnCheckout").innerHTML = icon("bolt") + "<span>Checkout</span>";
@@ -257,7 +308,7 @@
         const btn = el("button", {
           class: "star", type: "button", "data-star": i,
           "aria-label": i + " star" + (i > 1 ? "s" : ""),
-          html: icon("star"),
+          html: icon("starO"),
         });
         btn.addEventListener("click", () => setRating(i));
         rating.appendChild(btn);
@@ -308,6 +359,24 @@
     $("#btnPwLogin").addEventListener("click", passwordLogin);
     $("#pwPw").addEventListener("keydown", (e) => { if (e.key === "Enter") passwordLogin(); });
     $("#btnSignup").addEventListener("click", signUp);
+
+    S.wirePasswordToggles();
+
+    /* ?dev=1: one-tap test accounts so a helper never has to type the demo
+       password on a phone keyboard (it is case-sensitive). */
+    if ((location.search || "").indexOf("dev=1") >= 0) {
+      const host = $("#devFill");
+      if (host) {
+        host.classList.remove("hidden");
+        host.querySelectorAll("[data-fill]").forEach((p) => {
+          p.addEventListener("click", () => {
+            $("#pwId").value = p.dataset.fill;
+            $("#pwPw").value = "scan2go123";
+            passwordLogin();
+          });
+        });
+      }
+    }
 
     $("#btnGoogle").addEventListener("click", googleSignIn);
     $("#btnApple").addEventListener("click", appleSignIn);
@@ -365,7 +434,9 @@
       toast("Welcome back", "ok");
       onSignedIn(tokens.user);
     } catch (err) {
-      authError(err.message);
+      authError((err.status === 401 || err.code === "bad_credentials")
+        ? "Wrong mobile or password. Check both — and note the password is case-sensitive."
+        : err.message);
     } finally {
       busy($("#btnPwLogin"), false);
     }
@@ -444,32 +515,39 @@
     }
   }
 
-  function onSignedIn(user, silent) {
-    if (!user || user.role !== "customer") {
-      session.clear();
-      authError("This app is for customer accounts.");
-      show("auth");
+async function onSignedIn(user, silent) {
+  if (!user || user.role !== "customer") {
+    // a store or admin account opened the customer app: send it home rather
+    // than showing a sign-in screen they cannot get past
+    if (user && (user.role === "store" || user.role === "admin" || user.role === "gate" || user.role === "cashier")) {
+      location.href = user.role === "store" ? "/staff.html"
+        : user.role === "admin" ? "/admin.html"
+        : user.role === "gate" ? "/exit.html"
+        : "/cash.html";
       return;
     }
-    $("#topbar").hidden = false;
-    icons();
-    restoreLocation().then((restored) => {
-      if (!restored) show("cities");
-    });
-    if (!silent) return;
+    session.clear();
+    authError("This app is for customer accounts.");
+    show("auth");
+    return;
   }
+  $("#topbar").hidden = false;
+  icons();
+  // A saved location is restored automatically so the city/store picker is
+  // not shown again; it can only be changed from the profile page.
+  await checkSavedLocation();
+  if (resumeData) {
+    await continueAtSavedLocation();
+    return;
+  }
+  show("cities", false, { replace: true });
+}
 
   function wireNav() {
     $("#btnBackTop").addEventListener("click", goBack);
-    $("#ciBack").addEventListener("click", goBack);
     $("#btnProfile").addEventListener("click", () => show("profile"));
     $("#btnOrders").addEventListener("click", () => show("orders"));
-    $("#orBack").addEventListener("click", goBack);
-    $("#coBack").addEventListener("click", goBack);
-    $("#stBack").addEventListener("click", goBack);
-    $("#brBack").addEventListener("click", goBack);
-    $("#pfBack").addEventListener("click", goBack);
-    $("#coChangeBranch").addEventListener("click", () => show("cities"));
+    $("#coChangeBranch").addEventListener("click", () => { forgetLocation(); show("cities"); });
     $("#btnCancelPay").addEventListener("click", goBack);
     $("#btnBillOrders").addEventListener("click", () => show("orders"));
     $("#scanClose").addEventListener("click", () => { stopCamera(); show(state.store ? "branches" : "cities"); });
@@ -501,6 +579,7 @@
       $("#citySearchClear").classList.add("hidden");
       runSearch("");
     });
+    $("#resumeCard").addEventListener("click", continueAtSavedLocation);
   }
 
   async function runSearch(q) {
@@ -562,28 +641,52 @@
 
   function renderCities() {
     const host = S.clear($("#cityGrid"));
-    if (!state.cities.length) return;
+    if (!state.cities.length) {
+      host.innerHTML = "";
+      host.appendChild(el("div", { class: "card card-pad center-text text-dim", text: "Could not load the city list. Pull down to refresh." }));
+      return;
+    }
+    /* states that actually have stores lead the page */
     const groups = {};
     state.cities.forEach((c) => {
       const bucket = c.state || "Other";
-      groups[bucket] = groups[bucket] || [];
-      groups[bucket].push(c);
+      groups[bucket] = groups[bucket] || { cities: [], stores: 0 };
+      groups[bucket].cities.push(c);
+      groups[bucket].stores += c.store_count || 0;
     });
-    Object.keys(groups).sort().forEach((bucket) => {
-      host.appendChild(el("p", { class: "label", text: bucket }));
+    const buckets = Object.keys(groups).sort((a, b) => {
+      if ((groups[b].stores > 0) !== (groups[a].stores > 0)) return groups[b].stores - groups[a].stores;
+      return a.localeCompare(b);
+    });
+    buckets.forEach((bucket) => {
+      const g = groups[bucket];
+      const hasStores = g.stores > 0;
+      host.appendChild(el("p", {
+        class: "label",
+        html: esc(bucket) +
+          '<span class="text-dim" style="margin-left:8px;font-weight:500">' +
+          (hasStores ? g.stores + " store" + (g.stores > 1 ? "s" : "") : "no stores yet") +
+          "</span>",
+      }));
       const grid = el("div", { class: "city-grid-inner" });
-      groups[bucket].forEach((city) => {
-        const card = el("button", { class: "city-card lift", type: "button" });
-        card.innerHTML =
-          '<span class="city-ic">' + icon("pin") + "</span>" +
-          '<span class="stack grow" style="min-width:0"><b>' + esc(city.name) + "</b>" +
-          '<small class="text-dim">' + city.store_count + " store" + (city.store_count > 1 ? "s" : "") +
-          " &middot; " + city.branch_count + " location" + (city.branch_count > 1 ? "s" : "") + "</small></span>" +
-          '<span class="chev">' + icon("arrowRight") + "</span>";
-        card.addEventListener("click", () => pickCity(city));
-        grid.appendChild(card);
-        S.tilt(card, 5);
-      });
+      g.cities
+        .sort((a, b) => (b.store_count || 0) - (a.store_count || 0) || a.name.localeCompare(b.name))
+        .forEach((city) => {
+          const n = city.store_count || 0;
+          const card = el("button", { class: "city-card lift" + (n ? " has-stores" : ""), type: "button" });
+          card.innerHTML =
+            '<span class="city-ic">' + icon("pin") + "</span>" +
+            '<span class="stack grow" style="min-width:0"><b>' + esc(city.name) + "</b>" +
+            '<small class="text-dim">' +
+            (n
+              ? n + " store" + (n > 1 ? "s" : "") + " &middot; " + city.branch_count + " location" + (city.branch_count > 1 ? "s" : "")
+              : "No stores available") +
+            "</small></span>" +
+            '<span class="chev">' + icon(n ? "arrowRight" : "clock") + "</span>";
+          card.addEventListener("click", () => pickCity(city));
+          grid.appendChild(card);
+          S.tilt(card, 5);
+        });
       host.appendChild(grid);
     });
   }
@@ -610,7 +713,6 @@
 
   /* ============================================================== stores */
   function wireStores() {
-    $("#stBack").addEventListener("click", () => show("cities"));
     $("#storeSearch").addEventListener("input", (e) => {
       const q = e.target.value.trim().toLowerCase();
       $$("#storeList .store-row").forEach((row) => {
@@ -680,14 +782,6 @@
   }
 
   /* ============================================================ branches */
-  function wireBranches() {
-    $("#brBack").addEventListener("click", () => show("cities"));
-    $("#btnStartScan").addEventListener("click", () => {
-      const first = $$("#branchList .branch-row")[0];
-      if (first) first.click();
-    });
-  }
-
   function renderBranchView() {
     const store = state.store;
     if (!store) return;
@@ -732,7 +826,6 @@ const tills = (b.counter_count || 1);
         store: state.store ? state.store.name : "",
         storeId: state.store ? state.store.id : null,
       };
-      markLive();
       setBar(state.store ? state.store.name : "QuickCart", branch.name);
       renderCart();
       toast("Shopping at " + branch.name, "ok");
@@ -742,49 +835,117 @@ const tills = (b.counter_count || 1);
     }
   }
 
-  /* A brand new launch always starts at the store list. Only a reload inside a
-     live session (same tab) drops you straight back into the scanner. */
-  function isLiveSession() {
-    try { return sessionStorage.getItem("s2g.live") === "1"; } catch (e) { return false; }
+  /* The chosen location is a lasting preference: it lives in localStorage, so
+     the picker is shown once. Profile -> "Change city or store", or signing
+     out, is what clears it. */
+  function forgetLocation() {
+    session.branch = null;
+    // the Continue card must not outlive the preference it was built from
+    resumeData = null;
+    renderResumeCard();
   }
 
-  function markLive() {
-    try { sessionStorage.setItem("s2g.live", "1"); } catch (e) {}
+  /* A chosen location is a lasting preference, and the picker always opens
+     first: a fresh open must land on the choose-a-supermarket dashboard, never
+     straight inside last time's store. The saved choice is surfaced as a
+     one-tap Continue card. Only a branch that has genuinely disappeared from
+     the catalogue is forgotten; a dropped connection must NOT erase the
+     preference, the card simply stays and works offline. */
+  let resumeData = null; // validated saved location awaiting a tap
+
+  function renderResumeCard() {
+    const card = $("#resumeCard");
+    if (!card) return;
+    const saved = resumeData
+      ? (resumeData.offline ? resumeData.saved : resumeData.branch)
+      : session.branch;
+    if (!saved) { card.classList.add("hidden"); return; }
+    $("#resumeBranch").textContent = saved.name || "";
+    $("#resumeStore").textContent = [saved.store || "", saved.city || ""].filter(Boolean).join(" · ");
+    $("#resumeKicker").textContent = resumeData && resumeData.offline
+      ? "You are offline — shopping saved anyway"
+      : "Pick up where you shopped last time";
+    card.classList.remove("hidden");
   }
 
-  function clearLive() {
-    try { sessionStorage.removeItem("s2g.live"); } catch (e) {}
-  }
-
-  async function restoreLocation() {
-    if (!isLiveSession()) return false;
+  async function checkSavedLocation() {
+    resumeData = null;
     const saved = session.branch;
-    if (!saved || !saved.id) return false;
+    if (!saved || !saved.id) { renderResumeCard(); return; }
+
+    let stores;
     try {
-      const stores = await get("/api/stores");
-      for (const store of stores) {
-        const found = (store.branches || []).find((b) => b.id === saved.id);
-        if (!found) continue;
+      stores = await get("/api/stores");
+    } catch (e) {
+      // cannot check: keep the preference and offer to continue, which will
+      // recover on its own once the connection is back
+      resumeData = { saved, offline: true };
+      renderResumeCard();
+      return;
+    }
+
+    for (const store of stores || []) {
+      const hit = (store.branches || []).find((b) => b.id === saved.id);
+      if (hit) {
+        // the preference stores its own copy of the store name; refresh both
+        resumeData = { branch: hit, store, saved: Object.assign({}, saved, { store: store.name }) };
+        break;
+      }
+    }
+    if (!resumeData) {
+      // the branch was removed from the catalogue: that is a real change, so
+      // the old preference is worthless and no card is offered
+      forgetLocation();
+    }
+    renderResumeCard();
+  }
+
+  async function continueAtSavedLocation() {
+    const card = $("#resumeCard");
+    if (!resumeData) await checkSavedLocation();
+    if (!resumeData || (card && card.dataset.busy)) return;
+    if (card) { card.dataset.busy = "1"; card.classList.add("busy"); }
+    try {
+      if (resumeData.offline) {
+        resumeOffline(resumeData.saved);
+      } else {
+        const { branch, store } = resumeData;
         state.store = store;
-        state.branch = found;
-        state.city = { name: found.city };
+        state.branch = branch;
+        state.city = { name: branch.city };
         S.brandVars(store);
-        setBar(store.name, found.name);
-        // the basket may have been converted to an order last session
+        setBar(store.name, branch.name);
+        // the basket may have been converted to an order last session; a
+        // failure here is not a reason to throw away the location
         try {
           state.cart = await get("/api/cart");
         } catch (e) {
-          state.cart = await post("/api/cart/select-branch", { branch_id: found.id });
+          try {
+            state.cart = await post("/api/cart/select-branch", { branch_id: branch.id });
+          } catch (e2) { state.cart = null; }
         }
         renderCart();
-        show("scan");
-        return true;
+        toast("Shopping at " + branch.name, "ok");
       }
-    } catch (e) {
-      /* fall through to the city picker */
+      resumeData = null;
+      renderResumeCard();
+      show("scan");
+    } catch (err) {
+      toast(err.message, "err");
+    } finally {
+      if (card) { delete card.dataset.busy; card.classList.remove("busy"); }
     }
-    session.branch = null;
-    return false;
+  }
+
+  function resumeOffline(saved) {
+    state.branch = {
+      id: saved.id, name: saved.name, city: saved.city,
+      address: "", pincode: "", code: "", is_active: true, counter_count: 1,
+    };
+    state.store = saved.store ? { id: saved.storeId, name: saved.store, accent: "#FF5A1F" } : null;
+    state.city = { name: saved.city };
+    setBar(saved.store || "QuickCart", saved.name);
+    renderCart();
   }
 
   /* ============================================================== scanner */
@@ -797,16 +958,65 @@ const tills = (b.counter_count || 1);
     $("#btnManual").addEventListener("click", openManualEntry);
   }
 
-  /* html5-qrcode drives its own video element. We hide its shaded overlay and
-     draw our own reticle at exactly the same coordinates, so what the scanner
-     sees and what the customer sees are the same rectangle. */
-  function qrboxSize() {
+  /* html5-qrcode drives its own video element. It maps its scan box onto the
+     stream with a plain stretch of that element's box, while our reticle is
+     drawn over the frame. Those two rectangles only describe the same piece of
+     the stream when the element's box has the stream's own aspect ratio, so the
+     mount is letterboxed inside the 4:3 frame to match whatever the device
+     actually opened. Real phones hand back 16:9 even when 4:3 is asked for. */
+
+  /* The live camera viewport inside the frame: the mount box at the stream's
+     aspect, centred. */
+  function cameraBox() {
     const frame = $("#scanFrame");
-    const w = frame ? frame.clientWidth : Math.min(420, window.innerWidth - 28);
-    const h = frame ? frame.clientHeight : w * 0.75;
-    const boxW = Math.max(180, Math.round(w * 0.82));
-    const boxH = Math.max(110, Math.round(boxW * 0.62));
-    return { w: Math.min(boxW, w - 24), h: Math.min(boxH, h - 40), top: (h - Math.min(boxH, h - 40)) / 2 };
+    const fw = frame ? frame.clientWidth : 0;
+    const fh = frame ? frame.clientHeight : 0;
+    const sa = state.streamAspect || 4 / 3;
+    let w = fw;
+    let h = fw / sa;
+    if (h > fh) { h = fh; w = fh * sa; }
+    return { fw: fw, fh: fh, w: Math.round(w), h: Math.round(h), left: Math.round((fw - w) / 2), top: Math.round((fh - h) / 2) };
+  }
+
+  /* Size and place the mount so its box has the stream's aspect. Without this
+     the video is cover-cropped to 4:3 while the scanner samples a stretched
+     copy of the full stream, and the two drift apart on any 16:9 device. */
+  function fitCameraToStream(mount, vp) {
+    mount.style.left = vp.left + "px";
+    mount.style.top = vp.top + "px";
+    mount.style.width = vp.w + "px";
+    mount.style.height = vp.h + "px";
+  }
+
+  /* The scan box, in mount coordinates. */
+  function qrboxSize() {
+    const vp = cameraBox();
+    const boxW = Math.max(160, Math.round(vp.w * 0.8));
+    const boxH = Math.max(100, Math.round(boxW * 0.62));
+    const w = Math.min(boxW, vp.w - 20);
+    const h = Math.min(boxH, vp.h - 30);
+    return { w: w, h: h, top: Math.round((vp.h - h) / 2), left: Math.round((vp.w - w) / 2) };
+  }
+
+  /* The reticle is drawn inside the frame, so its top must include the mount's
+     own offset within that frame. */
+  function paintReticle(box, mount) {
+    const frame = $("#scanFrame");
+    if (!frame) return;
+    const vp = cameraBox();
+    frame.style.setProperty("--qr-w", box.w + "px");
+    frame.style.setProperty("--qr-h", box.h + "px");
+    frame.style.setProperty("--qr-top", (vp.top + box.top) + "px");
+    // html5-qrcode draws its own highlight; hide it so only our reticle shows
+    mount.style.setProperty("--hide-overlay", "1");
+    frame.classList.add("aligned");
+  }
+
+  /* The shade sits over the mount, so it uses mount-local coordinates. */
+  function alignScannerVideo(mount, box) {
+    mount.style.setProperty("--qr-top", box.top + "px");
+    mount.style.setProperty("--qr-h", box.h + "px");
+    mount.style.setProperty("--qr-w", box.w + "px");
   }
 
   /* Keep the reticle locked to the frame whatever its size becomes. */
@@ -819,6 +1029,7 @@ const tills = (b.counter_count || 1);
     if (frameObserver) frameObserver.disconnect();
     const repaint = () => {
       if (!frame.clientWidth || !frame.clientHeight) return;
+      fitCameraToStream(mount, cameraBox());
       const box = qrboxSize();
       paintReticle(box, mount);
       if (state.cameraOn) alignScannerVideo(mount, box);
@@ -837,9 +1048,6 @@ const tills = (b.counter_count || 1);
     const frame = $("#scanFrame");
     if (!mount || !frame) return;
 
-    const box = qrboxSize();
-    paintReticle(box, mount);
-
     // the container must have a real size before the scanner starts
     if (!frame.clientWidth || !frame.clientHeight) {
       setTimeout(startCamera, 120);
@@ -854,70 +1062,119 @@ const tills = (b.counter_count || 1);
       return;
     }
 
+    // "exact" makes the browser reject the request outright when a device
+    // cannot promise that facing mode, which kills the camera on plenty of
+    // phones. Ask for it as a preference, then take whatever is offered.
+    const constraints = { facingMode: state.facing === "user" ? "user" : "environment" };
+
+    const box = qrboxSize();
+    fitCameraToStream(mount, cameraBox());
+    paintReticle(box, mount);
+
     try {
       state.scanner = new Html5Qrcode("camMount", { verbose: false });
-      await startScannerWithFallback(
-        state.scanner,
-        state.facing,
-        { fps: 10, disableFlip: true, aspectRatio: box.w / box.h, qrbox: { width: box.w, height: box.h } },
-        onScanSuccess
+      await state.scanner.start(constraints, camConfig(box), onScanSuccess, () => {});
+    } catch (firstErr) {
+      // a device that refuses the preferred facing mode still often has a usable
+      // camera, so drop the preference and try again before giving up
+      if (!/NotAllowed|Permission/i.test(String(firstErr && (firstErr.name || firstErr.message) || ""))) {
+        try { state.scanner.clear(); } catch (e) { /* nothing mounted yet */ }
+        try {
+          state.scanner = new Html5Qrcode("camMount", { verbose: false });
+          await state.scanner.start({ video: true }, camConfig(box), onScanSuccess, () => {});
+        } catch (retryErr) {
+          return reportCameraError(retryErr);
+        }
+      } else {
+        return reportCameraError(firstErr);
+      }
+    }
+
+    state.cameraOn = true;
+    alignScannerVideo(mount, box);
+    scanStatus("Point at a product barcode");
+    await correctStreamAspect(mount);
+  }
+
+  function camConfig(box) {
+    return { fps: 10, disableFlip: true, qrbox: { width: box.w, height: box.h } };
+  }
+
+  /* The device decides the real stream size; asking for 4:3 is only a hint.
+     Once the video is live, measure it and, if it is not the aspect we laid the
+     mount out for, restart once against the true aspect. Without this the
+     scanner samples a stretched slice of the stream while the reticle marks a
+     cover-cropped one, and on a 16:9 phone the two are nowhere near each other. */
+  async function correctStreamAspect(mount) {
+    const video = mount.querySelector("video");
+    if (!video) return;
+
+    const measure = () => {
+      const w = video.videoWidth;
+      const h = video.videoHeight;
+      return w && h ? w / h : 0;
+    };
+
+    let sa = measure();
+    if (!sa && video.readyState < 1) {
+      await new Promise((resolve) => {
+        const done = () => { video.removeEventListener("loadedmetadata", done); resolve(); };
+        video.addEventListener("loadedmetadata", done);
+        setTimeout(done, 1500);
+      });
+      sa = measure();
+    }
+    if (!sa) return;
+
+    // a rounding-level difference is not worth a visible restart
+    if (Math.abs(sa - (state.streamAspect || 4 / 3)) < 0.02) {
+      state.streamAspect = sa;
+      return;
+    }
+
+    state.streamAspect = sa;
+    // the old scanner must be fully torn down before a new one claims the
+    // same mount, or the replacement starts on a container still being cleared
+    await stopCamera();
+    fitCameraToStream(mount, cameraBox());
+    const box = qrboxSize();
+    paintReticle(box, mount);
+
+    try {
+      state.scanner = new Html5Qrcode("camMount", { verbose: false });
+      await state.scanner.start(
+        { facingMode: state.facing === "user" ? "user" : "environment" },
+        camConfig(box),
+        onScanSuccess,
+        () => {}
       );
       state.cameraOn = true;
       alignScannerVideo(mount, box);
       scanStatus("Point at a product barcode");
-    } catch (err) {
-      state.cameraOn = false;
-      const why = String((err && (err.name || err.message)) || "");
-      if (/NotAllowed|Permission/i.test(why)) {
-        scanStatus("Camera blocked. Allow it in your browser settings.", "err");
-        toast("Camera permission was blocked. Allow camera for this site and retry.", "err", 5200);
-      } else if (/NotFound|NotReadable|Overconstrained/i.test(why)) {
-        scanStatus("No camera found on this device.", "err");
-        toast("No camera on this device. Use Type code instead.", "info", 4200);
-      } else if (/secure|Insecure|https/i.test(why)) {
-        scanStatus("Camera needs https. Open the secure link.", "err");
-        toast("The camera only works over https.", "err", 5000);
-      } else {
-        scanStatus("Camera unavailable. Tap Type code instead.", "err");
-      }
-      console.warn("[scan2go] camera start failed:", err);
+    } catch (e) {
+      reportCameraError(e);
     }
   }
 
-  /* Try the preferred camera first, then progressively looser constraints.
-     `exact: "environment"` fails with OverconstrainedError on desktops and on
-     Android builds that report no rear camera label at all, which is why the
-     camera appeared dead. Each step drops the strictest part of the ask. */
-  async function startScannerWithFallback(scanner, facing, opts, onSuccess) {
-    const wantEnvironment = facing !== "user";
-    const attempts = wantEnvironment
-      ? [
-          { facingMode: { exact: "environment" } },
-          { facingMode: { ideal: "environment" } },
-          { facingMode: "environment" },
-          true,
-        ]
-      : [
-          { facingMode: { exact: "user" } },
-          { facingMode: { ideal: "user" } },
-          { facingMode: "user" },
-          true,
-        ];
-
-    let lastErr = null;
-    for (const constraints of attempts) {
-      try {
-        await scanner.start(constraints, opts, onSuccess, () => {});
-        return constraints;
-      } catch (err) {
-        lastErr = err;
-        // A denied permission is the user's real answer - stop, do not retry.
-        const name = String((err && (err.name || err.message)) || "");
-        if (/NotAllowed|Permission|Security/i.test(name)) throw err;
-        try { scanner.clear(); } catch (e) { /* not started yet, ignore */ }
-      }
+  function reportCameraError(err) {
+    state.cameraOn = false;
+    const why = String((err && (err.name || err.message)) || "");
+    if (/NotAllowed|Permission/i.test(why)) {
+      scanStatus("Camera blocked. Allow it in your browser settings.", "err");
+      toast("Camera permission was blocked. Allow camera for this site and retry.", "err", 5200);
+    } else if (/NotFound|NotReadable/i.test(why)) {
+      scanStatus("No camera found on this device.", "err");
+      toast("No camera on this device. Use Type code instead.", "info", 4200);
+    } else if (/Overconstrained/i.test(why)) {
+      scanStatus("This camera cannot be used for scanning.", "err");
+      toast("This device's camera cannot be opened. Use Type code instead.", "info", 4200);
+    } else if (/secure|Insecure|https/i.test(why)) {
+      scanStatus("Camera needs https. Open the secure link.", "err");
+      toast("The camera only works over https.", "err", 5000);
+    } else {
+      scanStatus("Camera unavailable. Tap Type code instead.", "err");
     }
-    throw lastErr || new Error("No camera available");
+    console.warn("[scan2go] camera start failed:", err);
   }
 
   /* Re-try the camera after a permission change or a background/foreground cycle. */
@@ -927,43 +1184,20 @@ const tills = (b.counter_count || 1);
     }
   });
 
-  function paintReticle(box, mount) {
-    const frame = $("#scanFrame");
-    if (!frame) return;
-    frame.style.setProperty("--qr-w", box.w + "px");
-    frame.style.setProperty("--qr-h", box.h + "px");
-    frame.style.setProperty("--qr-top", box.top + "px");
-    // html5-qrcode draws its own highlight; hide it so only our reticle shows
-    mount.style.setProperty("--hide-overlay", "1");
-    frame.classList.add("aligned");
-  }
-
-  function alignScannerVideo(mount, box) {
-    const frame = $("#scanFrame");
-    const h = frame ? frame.clientHeight : 400;
-    mount.style.setProperty("--qr-top", box.top + "px");
-    mount.style.setProperty("--qr-h", box.h + "px");
-    mount.style.setProperty("--qr-w", box.w + "px");
-    mount.style.setProperty("--frame-h", h + "px");
-  }
-
   function stopCamera() {
-    if (state.scanner) {
-      const s = state.scanner;
-      state.scanner = null;
-      // html5-qrcode throws synchronously when the scanner never started
-      try {
-        const p = s.stop();
-        if (p && typeof p.catch === "function") {
-          p.catch(() => {})
-            .then(() => { try { s.clear(); } catch (e) {} })
-            .catch(() => {});
-        }
-      } catch (e) {
-        try { s.clear(); } catch (e2) {}
-      }
-    }
     state.cameraOn = false;
+    const s = state.scanner;
+    state.scanner = null;
+    if (!s) return Promise.resolve();
+    // html5-qrcode throws synchronously when the scanner never started, and
+    // stop() is async. Callers that immediately build a replacement scanner on
+    // the same mount must await this, or the new scanner starts on a container
+    // that is still being torn down.
+    return Promise.resolve()
+      .then(() => s.stop())
+      .catch(() => {})
+      .then(() => { try { s.clear(); } catch (e) { /* already gone */ } })
+      .catch(() => {});
   }
 
   window.addEventListener("resize", () => {
@@ -988,6 +1222,13 @@ const tills = (b.counter_count || 1);
     if (code === state.lastCode && now - state.lastScanAt < 2500) return;
     state.lastCode = code;
     state.lastScanAt = now;
+    // a barcode already in the basket must never be added a second time
+    if (state.cart && (state.cart.lines || []).some((l) => l.barcode === code)) {
+      scanStatus("Already in your basket", "hit");
+      toast("Already in your basket", "info", 1700);
+      setTimeout(() => scanStatus("Point at a product barcode"), 2200);
+      return;
+    }
     addToCart(code, 1);
   }
 
@@ -1012,19 +1253,61 @@ const tills = (b.counter_count || 1);
 
   async function addToCart(code, qty) {
     scanStatus("Looking up " + code);
+    let details = null;
+    try {
+      details = await post("/api/cart/scan", { barcode: code });
+    } catch (e) {
+      scanStatus(e.message, "err");
+      toast(e.message, "err", 4200);
+      setTimeout(() => scanStatus("Point at a product barcode"), 3000);
+      return;
+    }
+    // show product details on scan — name, weight, batch dates
+    const parts = [];
+    if (details.name) parts.push(details.name);
+    if (details.weight_g) parts.push(details.weight_g + " g");
+    if (details.manufactured_date) parts.push("Mfg " + details.manufactured_date.slice(0, 10));
+    if (details.expiry_date) parts.push("Exp " + details.expiry_date.slice(0, 10));
+    scanStatus(parts.join(" · ") || "Found", "hit");
+    renderScanDetail(details, false);
     try {
       const cart = await post("/api/cart/items", { barcode: code, qty: qty || 1 });
       state.cart = cart;
       const line = cart.lines.find((l) => l.barcode === code);
-      scanStatus(line ? line.name + " added" : "Added", "hit");
-      renderCart(code);
       if (line) toast(line.name + "  " + rupee(line.total_paise), "ok", 1700);
-      setTimeout(() => scanStatus("Point at a product barcode"), 2200);
+      renderScanDetail(details, true);
+      renderCart(code);
+      setTimeout(() => scanStatus("Point at a product barcode"), 2600);
     } catch (err) {
+      if (err.code === "already_in_cart") {
+        renderScanDetail(details, true);
+        scanStatus("Already in your basket", "hit");
+        toast("Already in your basket — use + to add more", "info", 2200);
+        setTimeout(() => scanStatus("Point at a product barcode"), 2200);
+        return;
+      }
+      renderScanDetail(details, false);
       scanStatus(err.message, "err");
       toast(err.message, "err", 4200);
       setTimeout(() => scanStatus("Point at a product barcode"), 3000);
     }
+  }
+
+  /* Persistent card of the last scanned product: what it is, how much it
+     weighs, when it was made and when it expires. */
+  function renderScanDetail(d, inBasket) {
+    const card = $("#scanDetail");
+    if (!card || !d) return;
+    card.classList.remove("hidden");
+    $("#sdName").textContent = d.name || "Unknown product";
+    $("#sdSub").textContent = ((d.brand || "") + " · " + (d.barcode || "")).replace(/^ · | · $/g, "") || " ";
+    $("#sdWeight").textContent = d.weight_g ? d.weight_g + " g" : "not listed";
+    $("#sdMfg").textContent = d.manufactured_date ? d.manufactured_date.slice(0, 10) : "not listed";
+    $("#sdExp").textContent = d.expiry_date ? d.expiry_date.slice(0, 10) : "not listed";
+    $("#sdPrice").textContent = d.price_paise ? rupee(d.price_paise) : "-";
+    const badge = $("#sdBadge");
+    badge.textContent = inBasket ? "in basket" : "scanning…";
+    badge.className = "badge " + (inBasket ? "badge-ok" : "badge-warn");
   }
 
   /* ================================================================= cart */
@@ -1048,6 +1331,11 @@ const tills = (b.counter_count || 1);
           '<div class="line-thumb" style="--hue:' + hueOf(line) + '">' + esc(initials(line.name)) + "</div>" +
           '<div class="line-main"><div class="line-name">' + esc(line.name) + "</div>" +
           '<div class="line-meta"><span class="mono">' + esc(line.barcode) + "</span>" +
+          (line.weight_g ? ' <span class="text-dim">' + line.weight_g + " g × " + line.qty + " = " + line.total_weight_g + " g</span>" : "") +
+          (line.manufactured_date || line.expiry_date
+            ? '<span class="text-dim">mfg ' + esc((line.manufactured_date || "-").slice(0, 10)) +
+              " · exp " + esc((line.expiry_date || "-").slice(0, 10)) + "</span>"
+            : "") +
           (line.discount_paise > 0 ? '<span class="tag-off">-' + money(line.discount_paise) + "</span>" : "") +
           (line.price_changed ? '<span class="tag-warn">price changed</span>' : "") +
           "</div></div>" +
@@ -1070,6 +1358,8 @@ const tills = (b.counter_count || 1);
     $("#miniTotal").textContent = rupee(cart.total_paise);
     $("#miniSave").textContent = rupee(cart.saved_paise);
     $("#miniSaveRow").hidden = cart.saved_paise <= 0;
+    const mw = $("#miniWeight");
+    if (mw) mw.textContent = (cart.total_weight_g || 0) + " g";
     $("#btnCheckout").disabled = cart.item_count === 0;
 
     const strip = S.clear($("#offersStrip"));
@@ -1150,13 +1440,15 @@ const tills = (b.counter_count || 1);
 
     $("#coGst").innerHTML = cart.gst_breakup.map((g) =>
       '<div class="gst-row"><b>CGST ' + (g.gst_percent / 2) + "%</b><span>on " + rupee(g.taxable_paise) +
-      "</span><span>" + rupee(g.cgst_paste) + "</span></div>" +
+      "</span><span>" + rupee(g.cgst_paise) + "</span></div>" +
       '<div class="gst-row"><b>SGST ' + (g.gst_percent / 2) + "%</b><span>on " + rupee(g.taxable_paise) +
       "</span><span>" + rupee(g.sgst_paise) + "</span></div>").join("");
 
     $("#coSub").textContent = rupee(cart.subtotal_paise);
     $("#coDisc").textContent = "- " + rupee(cart.discount_total_paise);
     $("#coDiscRow").hidden = cart.discount_total_paise <= 0;
+    const cw = $("#coWeight");
+    if (cw) cw.textContent = (cart.total_weight_g || 0) + " g";
     $("#coTotal").textContent = rupee(cart.total_paise);
     $("#btnPay").innerHTML = icon("shield") + "<span>" +
       (state.mode === "cash" ? "Place cash order" : "Pay " + rupee(cart.total_paise)) + "</span>";
@@ -1223,12 +1515,13 @@ const tills = (b.counter_count || 1);
         modal: { ondismiss: () => show("checkout") },
         handler: async (resp) => {
           try {
-            await post("/api/checkout/confirm", {
+            const order = await post("/api/checkout/confirm", {
               gateway_order_id: pay.gateway_order_id,
               gateway_payment_id: resp.razorpay_payment_id,
               gateway_signature: resp.razorpay_signature,
               method: resp.razorpay_payment_method || "upi",
             });
+            state.pendingOrder = order;
             toast("Payment verified", "ok");
             show("bill");
           } catch (err) {
@@ -1301,11 +1594,9 @@ const tills = (b.counter_count || 1);
     $("#btnRefreshPass").addEventListener("click", async () => {
       const order = state.pendingOrder;
       if (!order || !order.order_id) return;
-      try {
-        order.exit_token = await post("/api/orders/" + order.order_id + "/exit-pass", {});
-        loadQr(order.order_id);
-        toast("Exit pass refreshed", "ok");
-      } catch (err) { toast(err.message, "err"); }
+      const ok = await renewPass(order);
+      toast(ok ? "Exit pass refreshed" : "This pass has already been used at the gate.",
+        ok ? "ok" : "info", ok ? 2600 : 4200);
     });
     $("#btnPdf").addEventListener("click", () => {
       if (state.pendingOrder) downloadPdf(state.pendingOrder.order_id);
@@ -1334,7 +1625,7 @@ const tills = (b.counter_count || 1);
 
     $("#passOrder").textContent = o.order_no || "-";
     $("#billNo").textContent = (o.bill && o.bill.bill_no) || "Issued after payment";
-    $("#billSub").textContent = rupee(o.subtotal_paise);
+    $("#billMrp").textContent = rupee(o.subtotal_paise);
     $("#billDisc").textContent = "- " + rupee(o.discount_total_paise);
     $("#billDiscRow").hidden = o.discount_total_paise <= 0;
     $("#billTotal").textContent = rupee(o.total_paise);
@@ -1351,28 +1642,110 @@ const tills = (b.counter_count || 1);
 
     if (o.exit_token && o.exit_token.code) {
       $("#exitPassCard").classList.remove("hidden");
+      const pc = $("#passCode");
+      if (pc) { pc.hidden = false; pc.textContent = "Pass code: " + String(o.exit_token.code).slice(0, 48) + (o.exit_token.code.length > 48 ? "…" : ""); }
       loadQr(o.order_id);
-      startPassTimer(o.exit_token.expires_at);
+      startPassTimer(o.exit_token.expires_at, o);
+    } else if (paid) {
+      // paid but the pass has not landed yet (async verify): mint one now
+      try {
+        o.exit_token = await post("/api/orders/" + o.order_id + "/exit-pass", {});
+        state.pendingOrder = o;
+        $("#exitPassCard").classList.remove("hidden");
+        loadQr(o.order_id);
+        startPassTimer(o.exit_token.expires_at, o);
+      } catch (err) {
+        $("#exitPassCard").classList.add("hidden");
+      }
     } else {
       $("#exitPassCard").classList.add("hidden");
+      // cash / async payment: the QR appears the moment staff confirm.
+      // Poll quietly so the pass shows up without a manual refresh tap.
+      if (state.billPoll) clearInterval(state.billPoll);
+      const orderId = o.order_id;
+      state.billPoll = setInterval(async () => {
+        if (state.view !== "bill" || !orderId) { clearInterval(state.billPoll); state.billPoll = null; return; }
+        try {
+          const fresh = await get("/api/orders/" + orderId);
+          if (fresh.status === "paid" || fresh.status === "completed") {
+            clearInterval(state.billPoll);
+            state.billPoll = null;
+            state.pendingOrder = Object.assign({}, state.pendingOrder, fresh);
+            renderBill();
+          }
+        } catch (err) { /* keep polling quietly */ }
+      }, 3000);
     }
   }
 
-  function loadQr(orderId) {
-    $("#qrImg").src = "/api/orders/" + orderId + "/exit-qr.png?t=" + Date.now();
+  async function loadQr(orderId) {
+    const img = $("#qrImg");
+    const hint = $("#passHint");
+    const tryFetch = async () => {
+      const res = await fetch("/api/orders/" + orderId + "/exit-qr.png?t=" + Date.now(), {
+        headers: { Authorization: "Bearer " + (session.access || "") },
+      });
+      if (!res.ok) throw new Error("qr fetch failed");
+      const blob = await res.blob();
+      if (!blob.size) throw new Error("qr empty");
+      return blob;
+    };
+    try {
+      let blob;
+      try { blob = await tryFetch(); }
+      catch (e) { blob = await tryFetch(); } // one retry: tunnel blips hide QRs
+      const url = URL.createObjectURL(blob);
+      if (img.dataset.blobUrl) URL.revokeObjectURL(img.dataset.blobUrl);
+      img.dataset.blobUrl = url;
+      img.src = url;
+      if (hint) hint.textContent = "Show this at the exit gate. One scan only.";
+    } catch (e) {
+      img.removeAttribute("src");
+      if (hint) hint.textContent = "QR could not load — use Refresh pass below, or show your order number at the gate.";
+      toast("Exit QR could not load. Tap Refresh pass.", "err", 4000);
+    }
   }
 
-  function startPassTimer(expiresAt) {
+  function startPassTimer(expiresAt, order) {
     const node = $("#passTimer");
     if (state.passTimer) clearInterval(state.passTimer);
+    let renewing = false;
     const tick = () => {
       const left = timeLeft(expiresAt);
       node.textContent = "valid for " + left;
       node.className = "badge " + (left === "expired" ? "badge-danger" : "badge-warn");
-      if (left === "expired") { clearInterval(state.passTimer); state.passTimer = null; }
+      if (left !== "expired") return;
+      clearInterval(state.passTimer);
+      state.passTimer = null;
+      /* The pass is short-lived by design. A shopper who took a minute to
+         walk to the gate must not hold a dead QR, so the pass renews itself
+         and the QR on screen is replaced with the fresh one. */
+      if (renewing || !order || !order.order_id) return;
+      renewing = true;
+      renewPass(order).then((ok) => {
+        if (ok) toast("Exit pass renewed", "ok", 2200);
+      });
     };
     tick();
     state.passTimer = setInterval(tick, 1000);
+  }
+
+  async function renewPass(order) {
+    try {
+      const fresh = await post("/api/orders/" + order.order_id + "/exit-pass", {});
+      order.exit_token = fresh;
+      state.pendingOrder = order;
+      const pc = $("#passCode");
+      if (pc) { pc.hidden = false; pc.textContent = "Pass code: " + String(fresh.code).slice(0, 48) + (fresh.code.length > 48 ? "…" : ""); }
+      loadQr(order.order_id);
+      startPassTimer(fresh.expires_at, order);
+      return true;
+    } catch (err) {
+      // the order may already have been checked out at the gate
+      const node = $("#passTimer");
+      if (node) { node.textContent = "pass used"; node.className = "badge badge-ok"; }
+      return false;
+    }
   }
 
   async function downloadPdf(orderId) {
@@ -1435,9 +1808,14 @@ const tills = (b.counter_count || 1);
 
   /* =============================================================== profile */
   function wireProfile() {
-    $("#pfBack").addEventListener("click", () => show(session.branch ? "scan" : "cities"));
     $("#pfOrders").addEventListener("click", () => show("orders"));
-    $("#pfChangeStore").addEventListener("click", () => show("cities"));
+    $("#pfChangeStore").addEventListener("click", () => {
+    // an explicit change must clear the saved choice, otherwise the next launch
+    // restores the location the user just asked to change
+    forgetLocation();
+    stopCamera();
+    show("cities");
+  });
     $("#pfHelp").addEventListener("click", () => {
       openModal("How the exit pass works", [
         '<div class="stack gap-12" style="font-size:14px;line-height:1.6">',
@@ -1457,33 +1835,45 @@ const tills = (b.counter_count || 1);
       .catch(() => {})
       .finally(() => {
         session.clear();
-        session.branch = null;
-        clearLive();
+        forgetLocation();
         state.cart = null;
         state.city = null;
         state.store = null;
         stopCamera();
         icons();
         toast("Signed out", "info");
-        show("auth");
+        show("auth", false, { replace: true });
       });
   }
 
   function renderProfile() {
     const user = session.user || {};
     const branch = session.branch;
+    const store = state.store;
+    const city = state.city;
+    const initialsText = initials(user.full_name || user.email || user.phone);
+    const email = user.email || "Not added";
+    const phone = user.phone ? "+91 " + user.phone : "Not added";
+    const memberSince = user.created_at ? date(user.created_at) : "-";
+    const shoppingAt = branch ? (branch.store || store?.name || "") + " / " + (branch.name || "") : "Not set";
+    const location = city ? city.name : (branch ? branch.city : "Not set");
     $("#pfCard").innerHTML =
-      '<div class="row gap-14">' +
-      '<span class="pf-avatar">' + esc(initials(user.full_name || user.email || user.phone)) + "</span>" +
+      '<div class="pf-head">' +
+      '<span class="pf-avatar">' + esc(initialsText) + "</span>" +
       '<span class="stack grow" style="min-width:0">' +
       '<b class="title-md truncate">' + esc(user.full_name || "Scan2Go customer") + "</b>" +
-      '<small class="text-dim">' + esc(user.email || (user.phone ? "+91 " + user.phone : "")) + "</small>" +
+      '<small class="text-dim truncate">' + esc(email) + "</small>" +
+      '<small class="text-dim truncate">' + esc(phone) + "</small>" +
       "</span></div>" +
       '<div class="divider"></div>' +
-      '<div class="kv"><span>Sign in method</span><b>' +
-      (user.email ? "Email or mobile" : "Mobile OTP") + "</b></div>" +
-      (branch ? '<div class="kv"><span>Shopping at</span><b>' + esc(branch.store || "") + " / " + esc(branch.name) + "</b></div>" : "") +
-      '<div class="kv"><span>Member since</span><b>' + (user.created_at ? esc(date(user.created_at)) : "-") + "</b></div>";
+      '<div class="kv"><span>Full name</span><b>' + esc(user.full_name || "-") + "</b></div>" +
+      '<div class="kv"><span>Email</span><b>' + esc(email) + "</b></div>" +
+      '<div class="kv"><span>Mobile</span><b>' + esc(phone) + "</b></div>" +
+      '<div class="kv"><span>Sign-in method</span><b>' + (user.email ? "Email + mobile" : "Mobile OTP") + "</b></div>" +
+      '<div class="kv"><span>Shopping at</span><b>' + esc(shoppingAt) + "</b></div>" +
+      '<div class="kv"><span>City</span><b>' + esc(location) + "</b></div>" +
+      (branch && branch.address ? '<div class="kv"><span>Branch address</span><b>' + esc(branch.address) + "</b></div>" : "") +
+      '<div class="kv"><span>Member since</span><b>' + esc(memberSince) + "</b></div>";
   }
 
   async function sendFeedback() {

@@ -3,7 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const { JSDOM, VirtualConsole } = require("jsdom");
 
-const WEB = process.argv[2] || "H:/scan2go/web";
+const WEB = process.argv[2] || path.resolve(__dirname, "..", "web");
 const errors = [];
 const logs = [];
 
@@ -33,16 +33,19 @@ function stubFetch() {
     if (u.includes("/api/auth/login")) {
       let id = "";
       try { id = (JSON.parse(opts.body) || {}).identifier || ""; } catch (e) {}
-      const role = id.indexOf("admin") >= 0 ? "admin" : id.indexOf("store") >= 0 ? "store" : "customer";
+      const role = id.indexOf("admin") >= 0 ? "admin" : id.indexOf("store") >= 0 ? "store"
+        : id.indexOf("9000000005") >= 0 ? "gate" : id.indexOf("9000000006") >= 0 ? "cashier" : "customer";
       return json(200, { access_token: "t", refresh_token: "r", expires_in: 60, user: { id: "1", role, full_name: "Test User", is_active: true, branch_name: "Central", store_name: "Scan2Go Mart" } });
     }
     if (u.includes("/api/staff/summary")) return json(200, { branch_name: "Central", orders_today: 4, revenue_today_paise: 42100, pending_cash_count: 1, low_stock_count: 2, revenue_today_display: "Rs.421.00" });
     if (u.includes("/api/staff/inventory")) return json(200, { branch_id: "b1", branch_name: "Central", total_skus: 29, total_stock: 900, low_stock_count: 2, items: [{ product_id: "p1", barcode: "8901234567890", name: "Amul Taaza Toned Milk 500 ml", brand: "Amul", category: "Dairy", price_paise: 2660, mrp_paise: 2800, stock_qty: 4, low_stock_threshold: 6, units_sold: 12, revenue_paise: 9000, is_low: true, batch_no: "B1", expiry_date: null }] });
     if (u.includes("/api/staff/top-sellers")) return json(200, [{ product_id: "p1", name: "Amul Milk", barcode: "1", units_sold: 12, revenue_paise: 9000, discount_paise: 400 }]);
     if (u.includes("/api/staff/pending-cash")) return json(200, [{ order_id: "o1", order_no: "CEN-O000001", status: "cash_pending", payment_mode: "cash", branch_id: "b1", branch_name: "Central", store_name: "Scan2Go Mart", item_count: 2, total_qty: 2, subtotal_paise: 100, discount_total_paise: 0, taxable_paise: 100, gst_total_paise: 5, total_paise: 105, saved_paise: 0, placed_at: new Date().toISOString(), paid_at: null, completed_at: null, bill: null, exit_token: null, payment_status: null }]);
+    if (u.includes("/api/staff/cash/lookup")) return json(200, { order_id: "o1", order_no: "CEN-O000001", status: "cash_pending", bill_no: null, customer_name: "Test User", customer_phone: "9000000003", items: [{ name: "Amul Milk", barcode: "1", qty: 2, unit_price_paise: 50, total_paise: 100 }], item_count: 1, total_qty: 2, subtotal_paise: 100, discount_total_paise: 0, gst_total_paise: 5, total_paise: 105, paid_at: null });
+    if (u.includes("/api/staff/exit/history")) return json(200, [{ order_no: "CEN-O000001", bill_no: "CEN-000001", customer_name: "Test User", item_count: 2, total_paise: 105, paid_via: "online", used_at: new Date().toISOString() }]);
     if (u.includes("/api/staff/sales")) return json(200, { branch_id: "b1", branch_name: "Central", from_date: "2026-09-10", to_date: "2026-10-10", orders_count: 12, items_count: 30, gross_paise: 900000, discount_paise: 40000, gst_paise: 30000, net_paise: 890000, top_sellers: [{ product_id: "p1", name: "Amul Milk", barcode: "1", units_sold: 12, revenue_paise: 9000, discount_paise: 400 }] });
     if (u.includes("/api/staff/movements")) return json(200, [{ created_at: new Date().toISOString(), product: "Amul Milk", delta: -2, balance_after: 4, reason: "sale", note: "Order CEN-O1", order_id: "o1" }]);
-    if (u.includes("/api/staff/exit/verify")) return json(200, { valid: true, message: "Exit approved", order_no: "CEN-O000001", bill_no: "CEN-000001", total_paise: 105, item_count: 2, paid_via: "online", customer_name: "Test User", used_at: new Date().toISOString() });
+    if (u.includes("/api/staff/exit/verify")) return json(200, { valid: true, message: "Exit approved", order_no: "CEN-O000001", bill_no: "CEN-000001", total_paise: 105, item_count: 2, total_qty: 2, paid_via: "online", customer_name: "Test User", used_at: new Date().toISOString(), items: [{ name: "Amul Milk", barcode: "1", qty: 2, unit_price_paise: 50, total_paise: 100 }] });
     if (u.includes("/api/admin/feedback")) return json(200, [{ id: "fb1", category: "scanner", rating: 4, message: "Scanner is aligned now", context: "DMart", status: "new", created_at: new Date().toISOString() }]);
     if (u.includes("/api/admin/overview")) return json(200, { customers_total: 12, customers_active: 11, stores_total: 1, branches_total: 2, staff_total: 1, products_total: 29, orders_total: 40, orders_today: 3, revenue_today_paise: 12000, revenue_month_paise: 450000, pending_cash_orders: 1, low_stock_items: 2 });
     if (u.includes("/api/admin/reports/sales")) return json(200, [{ branch_id: "b1", branch_name: "Central", from_date: "a", to_date: "b", orders_count: 20, items_count: 50, gross_paise: 900000, discount_paise: 40000, gst_paise: 30000, net_paise: 890000, top_sellers: [{ product_id: "p1", name: "Amul Milk", barcode: "1", units_sold: 12, revenue_paise: 9000, discount_paise: 400 }] }]);
@@ -114,12 +117,14 @@ async function run(file) {
   });
 
   // manual script injection (jsdom will not fetch local files)
-  ["js/core.js", "js/app.js", "js/staff.js", "js/admin.js", "js/login.js"].forEach((s) => {
+  ["js/core.js", "js/app.js", "js/staff.js", "js/admin.js", "js/login.js", "js/exit.js", "js/cash.js"].forEach((s) => {
     const p = path.join(WEB, s);
     if (!fs.existsSync(p)) return;
     if (file === "index.html" && !["js/core.js", "js/app.js"].includes(s)) return;
     if (file === "staff.html" && !["js/core.js", "js/staff.js"].includes(s)) return;
     if (file === "admin.html" && !["js/core.js", "js/admin.js"].includes(s)) return;
+    if (file === "exit.html" && !["js/core.js", "js/exit.js"].includes(s)) return;
+    if (file === "cash.html" && !["js/core.js", "js/cash.js"].includes(s)) return;
     if (["login.html", "login-password.html", "signup.html"].includes(file) && s !== "js/core.js" && s !== "js/login.js") return;
     const code = fs.readFileSync(p, "utf8");
     const script = dom.window.document.createElement("script");
@@ -234,22 +239,63 @@ async function run(file) {
       await new Promise((r) => setTimeout(r, 800));
     }
     logs.push("staff: console visible = " + !doc.querySelector("#app").hidden);
-    for (const p of ["exit", "cash", "inventory", "restock", "sales", "overview"]) {
+    for (const p of ["inventory", "offers", "restock", "sales", "overview"]) {
       const b = doc.querySelector('.side-nav button[data-nav="' + p + '"]');
       if (b) b.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
       await new Promise((r) => setTimeout(r, 300));
       logs.push("staff: panel " + p + " active = " + !!doc.querySelector('.panel[data-panel="' + p + '"].active'));
     }
+    // the exit gate and the cash counter are separate desks with their own
+    // logins, so the store console must not offer them
+    logs.push("staff: exit panel gone = " + !doc.querySelector('.panel[data-panel="exit"]'));
+    logs.push("staff: cash panel gone = " + !doc.querySelector('.panel[data-panel="cash"]'));
+    logs.push("staff: exit nav gone = " + !doc.querySelector('.side-nav button[data-nav="exit"]'));
+    logs.push("staff: cash nav gone = " + !doc.querySelector('.side-nav button[data-nav="cash"]'));
     await new Promise((r) => setTimeout(r, 300));
+    logs.push("staff: inventory rows = " + doc.querySelectorAll("#invTable tbody tr").length);
+    logs.push("staff: low stock list = " + doc.querySelectorAll("#lowStockList > *").length);
+  }
+
+  if (file === "exit.html") {
+    const gId = doc.querySelector("#gId");
+    const gPw = doc.querySelector("#gPw");
+    if (gId && gPw) {
+      gId.value = "9000000005";
+      gPw.value = "scan2go123";
+      doc.querySelector("#gGo").dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 900));
+    }
+    logs.push("exit: desk visible = " + !doc.querySelector("#app").hidden);
     const vInput = doc.querySelector("#qrManual");
     if (vInput) {
-      vInput.value = "S2GO1:abcdef";
-      const go = doc.querySelector("#qrGo");
-      go.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 400));
-      logs.push("staff: verdict rendered = " + (doc.querySelector(".verdict.ok") ? "yes" : "no"));
-      logs.push("staff: inventory rows = " + doc.querySelectorAll("#invTable tbody tr").length);
+      vInput.value = "S2GO1:0123456789abcdef0123456789abcdef";
+      doc.querySelector("#qrGo").dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 500));
+      logs.push("exit: verdict rendered = " + (doc.querySelector(".verdict.ok") ? "yes" : "no"));
+      logs.push("exit: basket rows shown = " + doc.querySelectorAll("#verdictHost .row.between").length);
     }
+    logs.push("exit: scan next button = " + !!doc.querySelector("#btnNext"));
+    logs.push("exit: history rows = " + doc.querySelectorAll("#histTable tbody tr").length);
+  }
+
+  if (file === "cash.html") {
+    const gId = doc.querySelector("#gId");
+    const gPw = doc.querySelector("#gPw");
+    if (gId && gPw) {
+      gId.value = "9000000006";
+      gPw.value = "scan2go123";
+      doc.querySelector("#gGo").dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 900));
+    }
+    logs.push("cash: desk visible = " + !doc.querySelector("#app").hidden);
+    const bInput = doc.querySelector("#billNo");
+    if (bInput) {
+      bInput.value = "CEN-O000001";
+      doc.querySelector("#btnLookup").dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 500));
+      logs.push("cash: purchase detail shown = " + !!doc.querySelector("#detailHost .row.between"));
+    }
+    logs.push("cash: queue rows = " + doc.querySelectorAll("#queueTable tbody tr").length);
   }
 
   if (file === "admin.html") {
@@ -262,19 +308,24 @@ async function run(file) {
       await new Promise((r) => setTimeout(r, 800));
     }
     logs.push("admin: console visible = " + !doc.querySelector("#app").hidden);
-    for (const p of ["users", "stores", "catalogue", "offers", "reports", "feedback", "overview"]) {
+    for (const p of ["overview", "users", "stores", "creator", "reports", "feedback"]) {
       const b = doc.querySelector('.side-nav button[data-nav="' + p + '"]');
       if (b) b.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
       await new Promise((r) => setTimeout(r, 300));
       logs.push("admin: panel " + p + " active = " + !!doc.querySelector('.panel[data-panel="' + p + '"].active'));
     }
+    // the catalogue and offers panels retired to the store console
+    logs.push("admin: catalogue panel gone = " + !doc.querySelector('.panel[data-panel="catalogue"]'));
+    logs.push("admin: offers panel gone = " + !doc.querySelector('.panel[data-panel="offers"]'));
+    logs.push("admin: creator submit wired = " + !!doc.querySelector("#crGo"));
+    logs.push("admin: branch rows = " + doc.querySelectorAll("#branchRows .branch-row").length);
   }
 
   dom.window.close();
 }
 
 (async () => {
-  for (const f of ["index.html", "login.html", "login-password.html", "signup.html", "staff.html", "admin.html"]) {
+  for (const f of ["index.html", "login.html", "login-password.html", "signup.html", "staff.html", "exit.html", "cash.html", "admin.html"]) {
     logs.push("--- " + f);
     await run(f);
   }

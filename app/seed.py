@@ -7,6 +7,8 @@ branches only. Scanning a barcode at a branch that does not stock it is refused.
 from __future__ import annotations
 
 import logging
+import os
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -22,6 +24,100 @@ from app.models.offer import Offer, OfferProduct
 from app.models.user import User
 
 log = logging.getLogger("scan2go.seed")
+
+# --------------------------------------------------------------------------
+# product physical specs: weight + batch dates the scan screen shows
+# --------------------------------------------------------------------------
+
+# how long each category stays on the shelf, in days
+SHELF_LIFE_DAYS = {
+    "Dairy": 21, "Produce": 7, "Bakery": 10, "Beverages": 120,
+    "Staples": 365, "Snacks": 180, "Instant Food": 270,
+    "Home Care": 730, "Personal Care": 730, "Confectionery": 180,
+}
+
+_CATEGORY_WEIGHT_G = {
+    "Dairy": 500, "Produce": 1000, "Bakery": 300, "Beverages": 750,
+    "Staples": 1000, "Snacks": 150, "Instant Food": 100,
+    "Home Care": 500, "Personal Care": 250, "Confectionery": 50,
+}
+
+
+def weight_from_name(name: str, unit: str = "pc", category: str = "") -> int:
+    """Best physical weight in grams for a catalogue entry.
+
+    Pack sizes in the product name win ("5 kg", "500 ml", "70 g"); unit and
+    category are the fallback so every seeded product totals sensibly."""
+    text = (name or "").lower()
+    if "tray of 30" in text:
+        return 1800
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(kg|g|ml|l)\b", text)
+    if m:
+        value = float(m.group(1))
+        return int(value * 1000) if m.group(2) in ("kg", "l") else int(value)
+    if unit == "kg":
+        return 1000
+    return _CATEGORY_WEIGHT_G.get(category, 250)
+
+
+def batch_dates(category: str, variant: int = 0) -> tuple[datetime, datetime]:
+    """(manufactured, expiry) a shelf batch would plausibly carry.
+
+    ``variant`` spreads batches across branches so the shelf does not look
+    stamped by one machine. Expiry is always in the future."""
+    shelf = SHELF_LIFE_DAYS.get(category, 180)
+    now = datetime.utcnow()
+    made_days = max(1, shelf // 3 + (variant % 5))
+    manufactured = now - timedelta(days=made_days)
+    expiry = manufactured + timedelta(days=shelf)
+    if expiry <= now + timedelta(days=5):
+        expiry = now + timedelta(days=max(7, shelf // 2))
+    return manufactured, expiry
+
+
+def backfill_product_specs(db: Session) -> None:
+    """Fill weight/dates that are missing. Idempotent: safe on every startup.
+
+    Old databases were seeded before physical specs existed, so their
+    products scanned as 0 g with no dates. Only null/zero rows are touched."""
+    changed = False
+    for product in db.scalars(select(Product).where(Product.weight_g == 0)).all():
+        product.weight_g = weight_from_name(product.name, product.unit, product.category)
+        changed = True
+    for bp in db.scalars(select(BranchProduct).where(BranchProduct.manufactured_date.is_(None))).all():
+        product = bp.product
+        manufactured, expiry = batch_dates(product.category if product else "", variant=bp.id.__hash__() % 7)
+        bp.manufactured_date = manufactured
+        if bp.expiry_date is None:
+            bp.expiry_date = expiry
+        changed = True
+    if changed:
+        db.commit()
+        log.info("backfilled product weights and batch dates")
+    _backfill_demo_logins(db)
+
+
+def _backfill_demo_logins(db: Session) -> None:
+    """Gate + cashier logins for the demo branch on databases seeded before
+    the separate exit/cash roles existed. No-op once both are present."""
+    demo_branch = db.scalars(select(Branch).where(Branch.code == DEMO_BRANCH_CODE)).first()
+    if demo_branch is None:
+        return
+    for role, phone, name in (
+        (UserRole.GATE, "9000000005", "Exit Gate Desk"),
+        (UserRole.CASHIER, "9000000006", "Cash Counter"),
+    ):
+        exists = db.scalars(select(User).where(User.phone == phone)).first()
+        if exists is None:
+            db.add(
+                User(
+                    role=role, phone=phone, full_name=name,
+                    password_hash=hash_password(DEMO_PASSWORD),
+                    is_active=True, branch_id=demo_branch.id,
+                )
+            )
+            log.info("backfilled %s login (%s)", role.value, phone)
+    db.commit()
 
 # name, brand, category, hsn, gst%, unit, mrp paise, tile hue
 CATALOGUE: list[tuple[str, str, str, str, int, str, int, int]] = [
@@ -221,18 +317,36 @@ def barcode_for(base_index: int, brand_index: int) -> str:
 def local_logo(code: str) -> str | None:
     for ext in ("png", "jpg", "ico", "webp"):
         if (Path(__file__).resolve().parents[1] / "web" / "logos" / f"{code}.{ext}").exists():
-            return f"/logos/{code}.{ext}"
+            return f"/brand-logos/{code}.{ext}"
     return None
 
 
-def seed(db: Session, with_products: bool = False) -> None:
-    """Create the store network, staff logins and offers.
+def _seed_admin(db: Session) -> None:
+    """The only data a fresh app starts with: one administrator login.
 
-    The product catalogue is NOT seeded by default: this project is a barcode
-    scanning shell and the real catalogue arrives from a supplier feed. Tests
-    that cover the scan and payment flow pass with_products=True so they still
-    have barcodes to work with.
+    Everything else — supermarkets, branches, staff logins, products, offers,
+    customers — arrives through the consoles after the database is live.
     """
+    phone = os.environ.get("ADMIN_SEED_PHONE", "9000000001")
+    email = os.environ.get("ADMIN_SEED_EMAIL", "admin@scan2go.test")
+    password = os.environ.get("ADMIN_SEED_PASSWORD", "scan2go123")
+    name = os.environ.get("ADMIN_SEED_NAME", "Scan2Go Admin")
+    db.add(
+        User(
+            role=UserRole.ADMIN,
+            email=email,
+            phone=phone,
+            full_name=name,
+            password_hash=hash_password(password),
+            is_active=True,
+        )
+    )
+    db.commit()
+    log.info("seeded admin login (%s)", phone)
+
+
+def seed(db: Session, with_products: bool = False) -> None:
+    """Full demo world. Test-only: the shipped app seeds the admin alone."""
     if db.execute(select(func.count(Store.id))).scalar_one() > 0:
         return
 
@@ -272,7 +386,8 @@ def seed(db: Session, with_products: bool = False) -> None:
             product = Product(
                 supermarket_id=store.id, barcode=barcode_for(p_index, brand_index),
                 name=pname, brand=brand, category=category, hsn_code=hsn, gst_percent=gst,
-                unit=unit, mrp_paise=price, image_hue=hue, is_active=True,
+                unit=unit, mrp_paise=price, weight_g=weight_from_name(pname, unit, category),
+                image_hue=hue, is_active=True,
             )
             db.add(product)
             catalogue_products[(code, pname)] = product
@@ -284,11 +399,13 @@ def seed(db: Session, with_products: bool = False) -> None:
                 # deliberately sparse, which is what makes a wrong-branch scan fail
                 if (p_index * 3 + b_index * 5) % 11 == 0:
                     continue
+                manufactured, expiry = batch_dates(product.category, variant=p_index + b_index)
                 db.add(
                     BranchProduct(
                         branch_id=branch.id, product_id=product.id, price_paise=price,
                         stock_qty=25 + ((p_index * 7 + b_index * 11) % 70),
                         low_stock_threshold=6, batch_no=f"B{brand_index}{b_index + 1}{p_index % 9}",
+                        manufactured_date=manufactured, expiry_date=expiry,
                     )
                 )
         db.flush()
@@ -369,14 +486,17 @@ def _seed_branch_locked(db: Session) -> None:
             supermarket_id=branch.store_id,
             barcode=barcode_for(90 + i, 90),
             name=name, brand=brand, category=category, hsn_code=hsn, gst_percent=gst,
-            unit="pc", mrp_paise=mrp, image_hue=hue, is_active=True,
+            unit="pc", mrp_paise=mrp, weight_g=weight_from_name(name, "pc", category),
+            image_hue=hue, is_active=True,
         )
         db.add(product)
         db.flush()
+        manufactured, expiry = batch_dates(category, variant=i)
         db.add(
             BranchProduct(
                 branch_id=branch.id, product_id=product.id, price_paise=mrp,
                 stock_qty=60 + i, low_stock_threshold=5, batch_no="GHN-1",
+                manufactured_date=manufactured, expiry_date=expiry,
             )
         )
     db.flush()
@@ -393,19 +513,53 @@ def _seed_staff(db: Session) -> None:
              is_active=True, branch_id=demo_branch.id if demo_branch else None),
         User(role=UserRole.CUSTOMER, email=DEMO_ACCOUNTS["customer"]["email"], phone=DEMO_ACCOUNTS["customer"]["phone"],
              full_name=DEMO_ACCOUNTS["customer"]["full_name"], password_hash=hash_password(DEMO_PASSWORD), is_active=True),
+        User(role=UserRole.GATE, phone="9000000005", full_name="Exit Gate Desk",
+             password_hash=hash_password(DEMO_PASSWORD), is_active=True,
+             branch_id=demo_branch.id if demo_branch else None),
+        User(role=UserRole.CASHIER, phone="9000000006", full_name="Cash Counter",
+             password_hash=hash_password(DEMO_PASSWORD), is_active=True,
+             branch_id=demo_branch.id if demo_branch else None),
     ])
 
 
 def seed_if_empty() -> None:
+    """App startup: a fresh database gets exactly one admin login."""
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
-        seed(db)
+        has_admin = db.execute(
+            select(func.count(User.id)).where(User.role == UserRole.ADMIN)
+        ).scalar_one()
+        if has_admin == 0:
+            _seed_admin(db)
+        else:
+            # existing world: heal products seeded before physical specs
+            backfill_product_specs(db)
     finally:
         db.close()
 
 
 if __name__ == "__main__":
+    import argparse
+
     logging.basicConfig(level=logging.INFO)
-    seed_if_empty()
-    print("Seed complete. Demo password:", DEMO_PASSWORD)
+    parser = argparse.ArgumentParser(description="Seed the QuickCart database.")
+    parser.add_argument("--demo", action="store_true", help="Seed the full demo world (brands, branches, products, offers, demo accounts).")
+    args = parser.parse_args()
+
+    if args.demo:
+        from app.db.base import Base
+
+        Base.metadata.create_all(bind=engine)
+        db = SessionLocal()
+        try:
+            seed(db, with_products=True)
+            print("Demo seed complete. Demo accounts (password scan2go123):")
+            print("  customer@scan2go.test / 9000000003")
+            print("  store@scan2go.test    / 9000000002")
+            print("  admin@scan2go.test    / 9000000001")
+        finally:
+            db.close()
+    else:
+        seed_if_empty()
+        print("Seed complete. Admin login:", os.environ.get("ADMIN_SEED_PHONE", "9000000001"))

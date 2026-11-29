@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>QuickCart &middot; cash counter</title>
+<meta name="theme-color" content="#FBF9F6" />
+<link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" />
+<link rel="stylesheet" href="/css/theme.css" />
+<link rel="stylesheet" href="/css/dash.css" />
+</head>
+<body>
+<div class="paper-grain" aria-hidden="true"></div>
+
+<div id="gate" class="gate-shell">
+  <div class="gate">
+    <div class="gate-logo">
+      <div class="brand-mark" id="dashMark"></div>
+      <div class="center-text">
+        <h1 class="title-lg">Cash Counter</h1>
+        <p class="text-dim text-sm">Scan or type the bill, take the cash</p>
+      </div>
+    </div>
+    <div class="card card-pad">
+      <div class="field">
+        <label for="gId">Mobile</label>
+        <input class="input" id="gId" autocomplete="username" inputmode="numeric" placeholder="cashier phone" />
+      </div>
+      <div class="field">
+        <label for="gPw">Password</label>
+        <input class="input" id="gPw" type="password" autocomplete="current-password" placeholder="Your password" />
+      </div>
+      <p class="err-text hidden" id="gErr"></p>
+      <button class="btn btn-primary btn-block btn-lg mt-8" id="gGo" type="button"></button>
+      <p class="hint center-text mt-8">Password is case-sensitive.</p>
+      <div class="row gap-8 mt-12">
+        <button class="btn btn-ghost btn-sm grow gate-user" data-fill="9000000006" type="button">Fill cashier account</button>
+      </div>
+      <div class="divider"></div>
+    </div>
+    <div class="row gap-10 mt-16 center">
+      <a class="btn btn-ghost btn-sm" href="/">Customer app</a>
+      <a class="btn btn-ghost btn-sm" href="/staff.html">Store console</a>
+      <a class="btn btn-ghost btn-sm" href="/exit.html">Exit gate</a>
+    </div>
+  </div>
+</div>
+
+<div class="dash" id="app" hidden>
+  <main class="main">
+    <header class="dash-head">
+      <div class="grow">
+        <h1>Cash counter</h1>
+        <p class="sub" id="whoBranch">-</p>
+      </div>
+      <div class="acct" id="acctChip" title="Your counter account">
+        <span class="acct-av" id="acctAv">?</span>
+        <span class="acct-meta"><b id="acctName">-</b><small id="acctRole">Cash counter</small></span>
+      </div>
+      <button class="btn btn-ghost btn-sm" id="btnOut" type="button"></button>
+    </header>
+
+    <div class="grid grid-2">
+      <div class="card card-pad">
+        <h3 class="title-md mb-16">Scan the bill barcode</h3>
+        <div class="qr-scan-box" id="qrBox">
+          <div id="qrMount"></div>
+          <div class="grid"></div>
+          <div class="beam"></div>
+        </div>
+        <div class="row gap-10 mt-16">
+          <button class="btn btn-ghost grow" id="btnQrCam" type="button"></button>
+        </div>
+        <div class="field mt-16">
+          <label for="billNo">Or type the bill number</label>
+          <input class="input mono" id="billNo" placeholder="DM-AHM-01-000001" />
+        </div>
+        <button class="btn btn-primary btn-block mt-12" id="btnLookup" type="button"></button>
+        <p class="err-text hidden" id="lkErr"></p>
+      </div>
+      <div class="card card-pad">
+        <h3 class="title-md mb-16">Purchase details</h3>
+        <div id="detailHost">
+          <div class="stack gap-10" style="justify-items:center">
+            <div class="empty-orb" style="width:88px;height:88px"></div>
+            <p class="title-md">No bill scanned yet</p>
+            <p class="text-dim text-sm">Point the camera at the barcode on the customer's bill, or type its number.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card card-pad mt-16">
+      <div class="row between mb-16">
+        <h3 class="title-md">Waiting for cash</h3>
+        <button class="btn btn-ghost btn-sm" id="btnQueue" type="button">Refresh</button>
+      </div>
+      <div class="table-wrap"><table class="tbl" id="queueTable"></table></div>
+    </div>
+  </main>
+</div>
+
+<div class="toasts"></div>
+<script src="/js/core.js"></script>
+<script src="/vendor/html5-qrcode.min.js"></script>
+<script src="/js/cash.js"></script>
+</body>
+</html>

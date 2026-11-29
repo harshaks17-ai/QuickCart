@@ -11,13 +11,23 @@ class AppError(Exception):
     code: str = "bad_request"
     message: str = "Request could not be processed."
 
-    def __init__(self, message: str | None = None, code: str | None = None, status_code: int | None = None):
+    def __init__(
+        self,
+        message: str | None = None,
+        code: str | None = None,
+        status_code: int | None = None,
+        details: object | None = None,
+    ):
         if message is not None:
             self.message = message
         if code is not None:
             self.code = code
         if status_code is not None:
             self.status_code = status_code
+        # extra context the desk can still show even though the request failed:
+        # a rejected exit pass carries the bill it belongs to, so the gate
+        # staff sees what the customer is carrying instead of a bare error
+        self.details = details
         super().__init__(self.message)
 
 
@@ -83,21 +93,35 @@ def error_payload(code: str, message: str, details: object | None = None) -> dic
 
 
 async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
-    return JSONResponse(status_code=exc.status_code, content=error_payload(exc.code, exc.message))
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=error_payload(exc.code, exc.message, getattr(exc, "details", None)),
+    )
 
 
 async def validation_error_handler(_: Request, exc: Exception) -> JSONResponse:
     errors = getattr(exc, "errors", None)
+    details: list[dict] = []
+    headline = "Some fields are invalid."
     if callable(errors):
+        def clean(msg: str) -> str:
+            msg = str(msg)
+            for prefix in ("Value error, ", "Assertion failed, "):
+                if msg.startswith(prefix):
+                    msg = msg[len(prefix):]
+            return msg.strip() or "Some fields are invalid."
+
         details = [
-            {"field": ".".join(str(p) for p in e.get("loc", [])), "message": e.get("msg", "")}
+            {"field": ".".join(str(p) for p in e.get("loc", [])), "message": clean(e.get("msg", ""))}
             for e in errors()[:10]
         ]
-        return JSONResponse(
-            status_code=422,
-            content=error_payload("validation_error", "Some fields are invalid.", details),
-        )
-    return JSONResponse(status_code=422, content=error_payload("validation_error", "Some fields are invalid."))
+        first = next((d["message"] for d in details if d["message"]), "")
+        if first:
+            headline = first
+    return JSONResponse(
+        status_code=422,
+        content=error_payload("validation_error", headline, details or None),
+    )
 
 
 async def unhandled_error_handler(_: Request, exc: Exception) -> JSONResponse:

@@ -245,11 +245,11 @@ def bill_pdf(order_id: str, user: CurrentUser, db: DbSession):
     if bill is None:
         raise NotFound("Bill not generated yet.", code="bill_missing")
 
-    data = read_pdf(bill)
-    if not data:
-        branch, store = checkout_service.branch_and_store(db, order.branch_id)
-        data = build_bill_pdf(db, order, bill, branch, store, order.user)
-        store_pdf(bill, data)
+    # always regenerate so the bill carries the supermarket's current logo
+    # and layout (cached PDFs from before did not)
+    branch, store = checkout_service.branch_and_store(db, order.branch_id)
+    data = build_bill_pdf(db, order, bill, branch, store, order.user)
+    store_pdf(bill, data)
     return Response(
         content=data,
         media_type="application/pdf",
@@ -287,7 +287,17 @@ def refresh_exit_pass(order_id: str, user: CurrentUser, db: DbSession):
         raise NotFound("Order not found.", code="order_missing")
     if order.status not in (OrderStatus.PAID, OrderStatus.COMPLETED):
         raise Conflict("Exit pass unlocks after payment.", code="exit_not_ready")
-    _token, code = issue_exit_token(db, order)
+    try:
+        _token, code = issue_exit_token(db, order)
+    except Conflict as exc:
+        # the pass was already scanned at the gate: say so plainly instead of
+        # handing the customer an error they cannot act on
+        if exc.code == "exit_token_used":
+            raise Conflict(
+                "This exit pass was already used at the gate.",
+                code="exit_token_used",
+            ) from exc
+        raise
     db.commit()
     token = order.exit_token
     return ExitTokenOut(

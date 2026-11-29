@@ -3,32 +3,36 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Query
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, or_, select
 
-from app.core.deps import CurrentUser, DbSession, store_staff
-from app.core.errors import Conflict, NotFound
+from app.core.deps import CurrentUser, DbSession, cashier_staff, gate_staff, store_staff
+from app.core.errors import AppError, Conflict, NotFound
 from app.models.catalog import Branch, BranchProduct, Product, StockMovement
-from app.models.enums import OrderStatus, StockReason, UserRole
+from app.models.enums import ExitTokenStatus, OrderStatus, StockReason, UserRole
+from app.models.offer import Offer, OfferProduct
 from app.models.order import Order, OrderItem
 from app.models.user import User
+from app.schemas.admin import OfferCreate, OfferOut, StoreProductRequest
 from app.schemas.order import OrderOut
+from app.services.catalog import offer_products
 from app.schemas.shop import (
     AdjustStockRequest,
     CashConfirmOut,
     CashConfirmRequest,
+    CashLookupOut,
+    ExitHistoryRow,
     ExitVerifyOut,
     ExitVerifyRequest,
     InventoryOut,
     InventoryRow,
     RestockRequest,
     SalesReport,
-    StaffProductCreate,
     TopSeller,
 )
 from app.services import checkout as checkout_service
 from app.services.billing import format_rupees
 from app.services.cart import find_branch_product, get_or_create_cart
-from app.services.exits import consume_exit_token, exit_code_for
+from app.services.exits import consume_exit_token, exit_code_for, resolve_exit_token
 from app.services.catalog import get_product_by_barcode
 
 router = APIRouter(prefix="/api/staff", tags=["staff"])
@@ -95,7 +99,9 @@ def inventory(
                 units_sold=units,
                 revenue_paise=revenue,
                 is_low=is_low,
+                weight_g=p.weight_g,
                 batch_no=bp.batch_no,
+                manufactured_date=bp.manufactured_date.isoformat() if bp.manufactured_date else None,
                 expiry_date=bp.expiry_date.isoformat() if bp.expiry_date else None,
             )
         )
@@ -141,8 +147,15 @@ def restock(payload: RestockRequest, db: DbSession, user: CurrentUser):
     bp.stock_qty += payload.quantity
     if payload.price_paise is not None:
         bp.price_paise = payload.price_paise
+    if payload.weight_g is not None:
+        product.weight_g = payload.weight_g
     if payload.batch_no:
         bp.batch_no = payload.batch_no
+    if payload.manufactured_date:
+        try:
+            bp.manufactured_date = datetime.fromisoformat(payload.manufactured_date)
+        except ValueError:
+            pass
     if expiry:
         bp.expiry_date = expiry
 
@@ -166,103 +179,6 @@ def restock(payload: RestockRequest, db: DbSession, user: CurrentUser):
         "stock_qty": bp.stock_qty,
         "price_paise": bp.price_paise,
         "message": f"{product.name}: stock is now {bp.stock_qty}",
-    }
-
-
-@router.post("/products", status_code=201)
-def create_product(payload: StaffProductCreate, db: DbSession, user: CurrentUser):
-    """Add a product to this store's catalogue and stock it at this branch.
-
-    Store staff do this in the real world: a pallet arrives, the barcode is not
-    in the catalogue yet. The product is created against the staff member's own
-    supermarket - never another store's - and stocked immediately, so it is
-    scannable in the same action. Admin keeps the cross-store endpoints.
-    """
-    store_staff(user)
-    branch = _branch(user, db)
-
-    existing = db.scalars(select(Product).where(Product.barcode == payload.barcode)).first()
-    if existing is not None:
-        if existing.supermarket_id != branch.store_id:
-            # belongs to a rival brand - do not leak another store's catalogue
-            raise Conflict(
-                "That barcode belongs to another supermarket.",
-                code="barcode_other_store",
-            )
-        product = existing
-        created = False
-    else:
-        product = Product(
-            supermarket_id=branch.store_id,
-            barcode=payload.barcode,
-            name=payload.name,
-            brand=payload.brand,
-            category=payload.category,
-            hsn_code=payload.hsn_code,
-            gst_percent=payload.gst_percent,
-            unit=payload.unit,
-            mrp_paise=payload.mrp_paise,
-            image_hue=payload.image_hue,
-            is_active=True,
-        )
-        db.add(product)
-        db.flush()
-        created = True
-
-    price = payload.price_paise if payload.price_paise is not None else payload.mrp_paise
-    bp = db.scalars(
-        select(BranchProduct).where(
-            BranchProduct.branch_id == branch.id, BranchProduct.product_id == product.id
-        )
-    ).first()
-
-    if bp is None:
-        bp = BranchProduct(
-            branch_id=branch.id,
-            product_id=product.id,
-            price_paise=price,
-            stock_qty=payload.stock_qty,
-            low_stock_threshold=5,
-            batch_no=payload.batch_no,
-        )
-        db.add(bp)
-        added_stock = payload.stock_qty
-    else:
-        bp.stock_qty += payload.stock_qty
-        bp.price_paise = price
-        if payload.batch_no:
-            bp.batch_no = payload.batch_no
-        added_stock = payload.stock_qty
-
-    if added_stock:
-        db.add(
-            StockMovement(
-                branch_id=branch.id,
-                product_id=product.id,
-                delta=added_stock,
-                balance_after=bp.stock_qty,
-                reason=StockReason.RESTOCK,
-                actor_id=user.id,
-                note=(payload.note or "Added at till")[:255],
-                created_at=datetime.utcnow(),
-            )
-        )
-
-    db.commit()
-    return {
-        "ok": True,
-        "created": created,
-        "product_id": product.id,
-        "name": product.name,
-        "barcode": product.barcode,
-        "branch_id": branch.id,
-        "stock_qty": bp.stock_qty,
-        "price_paise": bp.price_paise,
-        "message": (
-            f"{product.name} added and stocked: {bp.stock_qty} in stock"
-            if created
-            else f"{product.name} stocked: {bp.stock_qty} in stock"
-        ),
     }
 
 
@@ -384,14 +300,58 @@ def sales_report(
     )
 
 
+def _exit_payload(order: Order | None) -> dict:
+    """Everything the gate desk needs about one order, as plain data."""
+    if order is None:
+        return {}
+    bill = order.bill
+    customer = order.user
+    return {
+        "order_no": order.order_no,
+        "bill_no": bill.bill_no if bill else None,
+        "customer_name": customer.full_name if customer else None,
+        "paid_via": order.payment_mode.value,
+        "item_count": order.item_count,
+        "total_qty": order.total_qty,
+        "total_paise": order.total_paise,
+        "items": [
+            {
+                "name": i.name, "barcode": i.barcode, "qty": i.qty,
+                "unit_price_paise": i.unit_price_paise, "total_paise": i.total_paise,
+            }
+            for i in order.items
+        ],
+    }
+
+
 @router.post("/exit/verify", response_model=ExitVerifyOut)
 def verify_exit(payload: ExitVerifyRequest, db: DbSession, user: CurrentUser):
-    store_staff(user)
+    gate_staff(user)
     branch = _branch(user, db)
-    token = consume_exit_token(db, payload.code, user.id, branch.id)
-    order = db.get(Order, token.order_id)
+
+    # Look the pass up first: a pass that was already scanned or has expired
+    # still belongs to a real basket, and the gate must see what the customer
+    # is carrying. The scan itself is decided afterwards.
+    known = resolve_exit_token(db, payload.code)
+    order = db.get(Order, known.order_id) if known is not None else None
+    details = _exit_payload(order)
+
+    try:
+        token = consume_exit_token(db, payload.code, user.id, branch.id)
+    except AppError as exc:
+        # keep the basket attached to the refusal so the desk still has it
+        exc.details = details or None
+        raise
+
     bill = order.bill if order else None
     customer = db.get(User, order.user_id) if order else None
+    items = [
+        {
+            "name": i.name, "barcode": i.barcode, "qty": i.qty,
+            "unit_price_paise": i.unit_price_paise, "total_paise": i.total_paise,
+        }
+        for i in (order.items if order else [])
+    ]
     db.commit()
     return ExitVerifyOut(
         valid=True,
@@ -400,17 +360,104 @@ def verify_exit(payload: ExitVerifyRequest, db: DbSession, user: CurrentUser):
         bill_no=bill.bill_no if bill else None,
         total_paise=order.total_paise if order else None,
         item_count=order.item_count if order else None,
+        total_qty=order.total_qty if order else None,
         paid_via=order.payment_mode.value if order else None,
         customer_name=customer.full_name if customer else None,
+        items=items,
         used_at=token.used_at,
+    )
+
+
+@router.get("/exit/history", response_model=list[ExitHistoryRow])
+def exit_history(db: DbSession, user: CurrentUser, limit: int = Query(default=30, ge=1, le=100)):
+    """Recently approved exits at this branch, newest first."""
+    gate_staff(user)
+    branch = _branch(user, db)
+    from app.models.order import ExitToken
+
+    tokens = db.scalars(
+        select(ExitToken)
+        .where(ExitToken.branch_id == branch.id, ExitToken.status == ExitTokenStatus.USED)
+        .order_by(ExitToken.used_at.desc())
+        .limit(limit)
+    ).all()
+    out: list[ExitHistoryRow] = []
+    for token in tokens:
+        order = db.get(Order, token.order_id)
+        if order is None:
+            continue
+        customer = db.get(User, order.user_id)
+        out.append(
+            ExitHistoryRow(
+                order_no=order.order_no,
+                bill_no=order.bill.bill_no if order.bill else None,
+                customer_name=customer.full_name if customer else None,
+                item_count=order.item_count,
+                total_paise=order.total_paise,
+                paid_via=order.payment_mode.value,
+                used_at=token.used_at,
+            )
+        )
+    return out
+
+
+def _resolve_order(db, branch: Branch, order_no: str | None, bill_no: str | None) -> Order:
+    if bill_no:
+        from app.models.order import Bill
+
+        bill = db.scalars(select(Bill).where(Bill.bill_no == bill_no.strip().upper())).first()
+        if bill is None:
+            raise NotFound("No bill with that number.", code="bill_missing")
+        order = db.get(Order, bill.order_id)
+        if order is None or order.branch_id != branch.id:
+            raise NotFound("That bill belongs to another branch.", code="order_missing")
+        return order
+    return checkout_service.order_by_no(db, (order_no or "").strip().upper(), branch.id)
+
+
+@router.get("/cash/lookup", response_model=CashLookupOut)
+def cash_lookup(
+    db: DbSession,
+    user: CurrentUser,
+    order_no: str | None = Query(default=None, max_length=32),
+    bill_no: str | None = Query(default=None, max_length=32),
+):
+    """Bill details after the cashier scans or types the customer's bill."""
+    cashier_staff(user)
+    branch = _branch(user, db)
+    if not order_no and not bill_no:
+        raise NotFound("Give the order number or the bill number.", code="lookup_required")
+    order = _resolve_order(db, branch, order_no, bill_no)
+    customer = db.get(User, order.user_id)
+    return CashLookupOut(
+        order_id=order.id,
+        order_no=order.order_no,
+        status=order.status.value,
+        bill_no=order.bill.bill_no if order.bill else None,
+        customer_name=customer.full_name if customer else "Guest",
+        customer_phone=customer.phone if customer else None,
+        items=[
+            {
+                "name": i.name, "barcode": i.barcode, "qty": i.qty,
+                "unit_price_paise": i.unit_price_paise, "total_paise": i.total_paise,
+            }
+            for i in order.items
+        ],
+        item_count=order.item_count,
+        total_qty=order.total_qty,
+        subtotal_paise=order.subtotal_paise,
+        discount_total_paise=order.discount_total_paise,
+        gst_total_paise=order.gst_total_paise,
+        total_paise=order.total_paise,
+        paid_at=order.paid_at,
     )
 
 
 @router.post("/cash/confirm", response_model=CashConfirmOut)
 def confirm_cash(payload: CashConfirmRequest, db: DbSession, user: CurrentUser):
-    store_staff(user)
+    cashier_staff(user)
     branch = _branch(user, db)
-    order = checkout_service.order_by_no(db, payload.order_no.strip().upper(), branch.id)
+    order = _resolve_order(db, branch, payload.order_no, payload.bill_no)
     checkout_service.mark_cash_paid(db, order, user, payload.note)
     db.commit()
     db.refresh(order)
@@ -446,7 +493,7 @@ def staff_orders(
 
 @router.get("/pending-cash", response_model=list[OrderOut])
 def pending_cash(db: DbSession, user: CurrentUser):
-    store_staff(user)
+    cashier_staff(user)
     branch = _branch(user, db)
     orders = checkout_service.branch_orders(db, branch.id, OrderStatus.CASH_PENDING.value, 50)
     from app.api.routers.checkout import _order_response
@@ -515,4 +562,177 @@ def dashboard_summary(db: DbSession, user: CurrentUser):
         "pending_cash_count": len(pending_cash),
         "low_stock_count": len(low),
         "revenue_today_display": format_rupees(sum(o.total_paise for o in today_orders)),
+    }
+
+
+# ------------------------------------------------------------------ offers
+# The supermarket runs its own offers: every offer the store console makes is
+# locked to the branch the staff member sits at, so a campaign never bleeds
+# into another branch of the same brand.
+def _offer_out(db, offer: Offer) -> OfferOut:
+    item = OfferOut.model_validate(offer)
+    item.offer_type = offer.offer_type.value
+    item.product_ids = offer_products(db, offer.id)
+    return item
+
+
+def _stocked_ids(db, branch_id: str, wanted: list[str]) -> set[str]:
+    ids = list(dict.fromkeys(wanted))
+    rows = db.scalars(
+        select(BranchProduct.product_id).where(
+            BranchProduct.branch_id == branch_id, BranchProduct.product_id.in_(ids)
+        )
+    ).all()
+    return set(rows)
+
+
+@router.get("/offers", response_model=list[OfferOut])
+def branch_offers(db: DbSession, user: CurrentUser):
+    store_staff(user)
+    branch = _branch(user, db)
+    rows = db.scalars(
+        select(Offer)
+        .where(or_(Offer.branch_id.is_(None), Offer.branch_id == branch.id))
+        .order_by(Offer.priority, Offer.name)
+    ).all()
+    return [_offer_out(db, o) for o in rows]
+
+
+@router.post("/offers", response_model=OfferOut, status_code=201)
+def create_branch_offer(payload: OfferCreate, db: DbSession, user: CurrentUser):
+    store_staff(user)
+    branch = _branch(user, db)
+    missing = set(payload.product_ids) - _stocked_ids(db, branch.id, payload.product_ids)
+    if missing:
+        raise NotFound("Every offer item must be stocked at your branch.", code="product_missing")
+    data = payload.model_dump()
+    data.pop("product_ids")
+    data["branch_id"] = branch.id  # offers made here are never network-wide
+    offer = Offer(**data)
+    db.add(offer)
+    db.flush()
+    for pid in dict.fromkeys(payload.product_ids):
+        db.add(OfferProduct(offer_id=offer.id, product_id=pid))
+    db.commit()
+    db.refresh(offer)
+    return _offer_out(db, offer)
+
+
+@router.patch("/offers/{offer_id}", response_model=OfferOut)
+def update_branch_offer(offer_id: str, payload: OfferCreate, db: DbSession, user: CurrentUser):
+    store_staff(user)
+    branch = _branch(user, db)
+    offer = db.get(Offer, offer_id)
+    if offer is None:
+        raise NotFound("Offer not found.", code="offer_missing")
+    if offer.branch_id is None or offer.branch_id != branch.id:
+        raise Conflict("Only offers created at your branch can be edited here.", code="offer_locked")
+    missing = set(payload.product_ids) - _stocked_ids(db, branch.id, payload.product_ids)
+    if missing:
+        raise NotFound("Every offer item must be stocked at your branch.", code="product_missing")
+    data = payload.model_dump()
+    data.pop("product_ids")
+    data["branch_id"] = branch.id
+    for key, value in data.items():
+        setattr(offer, key, value)
+    db.execute(delete(OfferProduct).where(OfferProduct.offer_id == offer.id))
+    for pid in dict.fromkeys(payload.product_ids):
+        db.add(OfferProduct(offer_id=offer.id, product_id=pid))
+    db.commit()
+    db.refresh(offer)
+    return _offer_out(db, offer)
+
+
+# ---------------------------------------------------------------- products
+@router.post("/products", status_code=201)
+def add_store_product(payload: StoreProductRequest, db: DbSession, user: CurrentUser):
+    """Add a product from the store console: catalogue entry + shelf stock."""
+    store_staff(user)
+    branch = _branch(user, db)
+    product = db.scalars(select(Product).where(Product.barcode == payload.barcode)).first()
+    if product is not None and product.supermarket_id != branch.store_id:
+        raise Conflict(
+            "That barcode is already a product of another supermarket.",
+            code="barcode_taken",
+        )
+    if product is None:
+        product = Product(
+                supermarket_id=branch.store_id,
+                barcode=payload.barcode,
+                name=payload.name.strip(),
+                brand=payload.brand.strip(),
+                category=payload.category.strip(),
+                hsn_code=payload.hsn_code.strip(),
+                gst_percent=payload.gst_percent,
+                unit=payload.unit,
+                mrp_paise=payload.mrp_paise,
+                weight_g=payload.weight_g,
+                image_hue=payload.image_hue,
+                is_active=True,
+            )
+        db.add(product)
+        db.flush()
+    else:
+        # known product of this brand: label/price updates are welcome
+        product.name = payload.name.strip()
+        product.brand = payload.brand.strip() or product.brand
+        product.category = payload.category.strip() or product.category
+        product.gst_percent = payload.gst_percent
+        product.mrp_paise = payload.mrp_paise or product.mrp_paise
+        product.weight_g = payload.weight_g or product.weight_g
+
+    price = payload.price_paise if payload.price_paise is not None else product.mrp_paise
+    bp = db.scalars(
+        select(BranchProduct).where(
+            BranchProduct.branch_id == branch.id, BranchProduct.product_id == product.id
+        )
+    ).first()
+    if bp is None:
+        bp = BranchProduct(
+            branch_id=branch.id,
+            product_id=product.id,
+            price_paise=price,
+            stock_qty=payload.stock_qty,
+            low_stock_threshold=payload.low_stock_threshold,
+        )
+        db.add(bp)
+    else:
+        bp.price_paise = price
+        bp.stock_qty += payload.stock_qty
+        bp.low_stock_threshold = payload.low_stock_threshold
+
+    # batch dates are per-branch stock
+    if payload.manufactured_date:
+        try:
+            bp.manufactured_date = datetime.fromisoformat(payload.manufactured_date)
+        except ValueError:
+            pass
+    if payload.expiry_date:
+        try:
+            bp.expiry_date = datetime.fromisoformat(payload.expiry_date)
+        except ValueError:
+            pass
+
+    if payload.stock_qty > 0:
+        db.add(
+            StockMovement(
+                branch_id=branch.id,
+                product_id=product.id,
+                delta=payload.stock_qty,
+                balance_after=bp.stock_qty,
+                reason=StockReason.RESTOCK,
+                actor_id=user.id,
+                note="New product listed at the branch",
+                created_at=datetime.utcnow(),
+            )
+        )
+    db.commit()
+    return {
+        "ok": True,
+        "product_id": product.id,
+        "barcode": product.barcode,
+        "name": product.name,
+        "stock_qty": bp.stock_qty,
+        "price_paise": bp.price_paise,
+        "message": f"{product.name} listed at {branch.name}",
     }

@@ -2,23 +2,35 @@
 (function () {
   "use strict";
 
-  const { $, $$, el, get, post, money, rupee, date, toast, icon, session } = S;
+  const { $, $$, el, get, post, patch, money, rupee, date, toast, icon, session } = S;
 
   const state = {
     panel: "overview",
     inventory: null,
-    scanner: null,
-    camOn: false,
+    offers: [],
+    offerPicks: [],
+    rsScanner: null,
+    rsCamOn: false,
   };
 
+  /* The exit gate and the cash counter are separate desks with their own
+     logins (see /exit.html and /cash.html). The store console handles the
+     shelf only, so neither of them appears here. */
   const NAV = [
     ["overview", "chart", "Overview"],
-    ["exit", "qr", "Exit verification"],
-    ["cash", "cash", "Cash counter"],
     ["inventory", "box", "Inventory"],
+    ["offers", "tag", "Offers"],
     ["restock", "plus", "Restock"],
-    ["sales", "tag", "Sales report"],
+    ["sales", "bolt", "Sales report"],
   ];
+
+  const PANEL_SUB = {
+    overview: "Branch operations at a glance",
+    inventory: "What is on your shelves",
+    offers: "Price promotions for this branch",
+    restock: "Receive stock and see movements",
+    sales: "The last 30 days at your branch",
+  };
 
   /* ----------------------------------------------------------------- boot */
   async function boot() {
@@ -35,27 +47,48 @@
       $("#gId").value = g.dataset.fill;
       $("#gPw").focus();
     }));
+    S.wirePasswordToggles();
+    $("#btnOutM").innerHTML = icon("logout");
+    $("#btnOutM").addEventListener("click", logout);
     $("#btnOut").addEventListener("click", logout);
     $("#btnRefresh").addEventListener("click", () => renderPanel(state.panel));
-    $("#btnQrCam").addEventListener("click", toggleCam);
-    $("#btnQrTorch").addEventListener("click", () => toast("Switching torch is handled by your browser", "info"));
-    $("#qrGo").addEventListener("click", () => verify($("#qrManual").value.trim()));
-    $("#qrManual").addEventListener("keydown", (e) => { if (e.key === "Enter") verify($("#qrManual").value.trim()); });
-    $("#cashGo").addEventListener("click", confirmCashByNo);
     $("#rsGo").addEventListener("click", doRestock);
+    $("#btnRsCam").addEventListener("click", toggleRsCam);
     $("#btnRestock").addEventListener("click", () => go("restock"));
     $("#invQ").addEventListener("input", debounce(renderInventory, 220));
     $("#invLow").addEventListener("click", () => {
       $("#invLow").classList.toggle("on");
       renderInventory();
     });
+    $("#npGo").addEventListener("click", addShelfProduct);
+    $("#ofGo").addEventListener("click", addOffer);
+    $("#ofType").addEventListener("change", renderOfferTypeFields);
+    $("#ofSearch").addEventListener("input", debounce(renderOfferPicker, 180));
+    $("#ofStack").addEventListener("click", () => $("#ofStack").classList.toggle("on"));
+    $("#ofChips").addEventListener("click", (e) => {
+      const btn = e.target.closest ? e.target.closest("[data-unpick]") : null;
+      if (!btn) return;
+      state.offerPicks = state.offerPicks.filter((it) => it.product_id !== btn.dataset.unpick);
+      renderOfferPicker();
+    });
 
     buildNav();
+
+    /* live view: the counter refreshes itself every 15s while the console is open */
+    setInterval(() => {
+      if ($("#app").hidden || document.visibilityState !== "visible") return;
+      if (state.panel === "overview") loadOverview(true);
+    }, 15000);
 
     if (session.access) {
       try {
         const me = await get("/api/auth/me");
-        enter(me);
+        // only a store account may sit in this console; gate/cashier logins
+        // belong on their own desks, anything else gets the gate screen
+        if (me && me.role === "store") enter(me);
+        else if (me && me.role === "gate") location.replace("/exit.html");
+        else if (me && me.role === "cashier") location.replace("/cash.html");
+        else session.clear();
       } catch (e) { session.clear(); }
     }
   }
@@ -64,12 +97,11 @@
     $("#gGo").innerHTML = icon("shield") + "<span>Sign in</span>";
     $("#btnOut").innerHTML = icon("logout") + "<span>Sign out</span>";
     $("#btnRefresh").innerHTML = icon("refresh") + "<span>Refresh</span>";
-    $("#btnQrCam").innerHTML = icon("camera") + "<span>Start camera</span>";
-    $("#btnQrTorch").innerHTML = icon("bolt") + "<span>Torch</span>";
-    $("#qrGo").innerHTML = icon("checkCircle") + "<span>Verify pass</span>";
-    $("#cashGo").innerHTML = icon("check") + "<span>Confirm cash</span>";
     $("#rsGo").innerHTML = icon("plus") + "<span>Add to stock</span>";
     $("#btnRestock").innerHTML = icon("plus") + "<span>Restock item</span>";
+    $("#btnRsCam").innerHTML = icon("camera") + "<span>Scan barcode</span>";
+    $("#npGo").innerHTML = icon("box") + "<span>Put on the shelf</span>";
+    $("#ofGo").innerHTML = icon("tag") + "<span>Create offer</span>";
   }
 
   function buildNav() {
@@ -103,6 +135,8 @@
       session.save(tokens);
       if (tokens.user.role !== "store") {
         session.clear();
+        if (tokens.user.role === "gate") { location.replace("/exit.html"); return; }
+        if (tokens.user.role === "cashier") { location.replace("/cash.html"); return; }
         err.textContent = tokens.user.role === "admin"
           ? "That is an admin account. Open the Admin console."
           : "This console is for store staff only.";
@@ -111,7 +145,9 @@
       }
       enter(tokens.user);
     } catch (e) {
-      err.textContent = e.message;
+      err.textContent = (e.status === 401 || e.code === "bad_credentials")
+        ? "Wrong mobile or password. Check both — the password is case-sensitive."
+        : e.message;
       err.classList.remove("hidden");
     } finally {
       btn.removeAttribute("disabled");
@@ -124,14 +160,37 @@
     $("#app").hidden = false;
     $("#whoName").textContent = user.full_name || user.phone;
     $("#whoBranch").textContent = (user.branch_name || "No branch") + (user.store_name ? " / " + user.store_name : "");
+    // mobile header: profile + sign-out live in the sidebar on desktop, but the
+    // sidebar is hidden under 1000px, so the chip is the only profile on a phone
+    $("#acctName").textContent = user.full_name || user.phone || "Staff";
+    $("#acctRole").textContent = "Store staff";
+    $("#acctAv").textContent = ((user.full_name || user.phone || "?").trim()[0] || "?").toUpperCase();
     go("overview");
-    startCam();
+    trapBack();
   }
+
+  /* The console is a single screen, so the phone's back gesture must not walk
+     out into the customer app or land on a stale half-signed-in page. Swallow
+     it while the console is open; the nav links are the way out. */
+  function trapBack() {
+    try {
+      history.replaceState({ qcConsole: true }, "", location.pathname);
+      history.pushState({ qcConsole: true }, "", location.pathname);
+    } catch (e) { /* history unavailable */ }
+  }
+
+  window.addEventListener("popstate", (e) => {
+    if (!$("#app") || $("#app").hidden) return;
+    if (!(e.state && e.state.qcConsole)) {
+      // pushed back past our sentinel entry: put it back so back stays inert
+      try { history.pushState({ qcConsole: true }, "", location.pathname); } catch (err) {}
+    }
+  });
 
   async function logout() {
     try { await post("/api/auth/logout", { refresh_token: session.refresh }); } catch (e) {}
     session.clear();
-    stopCam();
+    stopRsCam();
     location.reload();
   }
 
@@ -142,6 +201,7 @@
     $$("[data-nav]").forEach((b) => b.classList.toggle("active", b.dataset.nav === key));
     const meta = NAV.find((n) => n[0] === key);
     $("#pTitle").textContent = meta ? meta[2] : "";
+    $("#pSub").textContent = PANEL_SUB[key] || "";
     renderPanel(key);
     window.scrollTo({ top: 0 });
   }
@@ -149,24 +209,23 @@
   function renderPanel(key) {
     if (key === "overview") return loadOverview();
     if (key === "inventory") return loadInventory();
-    if (key === "exit") return startCam();
-    if (key === "cash") return loadCash();
+    if (key === "offers") return loadOffers();
     if (key === "sales") return loadSales();
     if (key === "restock") return loadMovements();
   }
 
   /* -------------------------------------------------------------- overview */
-  async function loadOverview() {
+  async function loadOverview(silent) {
     try {
-      const [sum, top, cash] = await Promise.all([
+      const [sum, top, inv] = await Promise.all([
         get("/api/staff/summary"),
         get("/api/staff/top-sellers?days=30&limit=6"),
-        get("/api/staff/pending-cash"),
+        get("/api/staff/inventory"),
       ]);
       const tiles = [
         ["box", "Skus live", String(sum.branch_name), ""],
         ["cash", "Revenue today", rupee(sum.revenue_today_paise), sum.orders_today + " paid orders", "cyan"],
-        ["clock", "Cash pending", String(sum.pending_cash_count), "waiting at the counter", "amber"],
+        ["clock", "Stock units", String(inv.total_stock), "across " + inv.total_skus + " skus", "amber"],
         ["alert", "Low stock", String(sum.low_stock_count), "items to reorder", "lime"],
       ];
       S.clear($("#statTiles")).innerHTML = tiles.map(([ic, k, v, s, tone]) =>
@@ -182,9 +241,14 @@
         Math.round((t.units_sold / max) * 100) + "%;animation-delay:" + i * 70 + "ms\"></div></div></div>").join("")
         : '<p class="text-dim text-sm">No sales in this window yet.</p>';
 
-      renderCashTable(cash);
+      const low = (inv.items || []).filter((i) => i.is_low).slice(0, 6);
+      S.clear($("#lowStockList")).innerHTML = low.length ? low.map((i) =>
+        '<div class="row between text-sm" style="padding:5px 0"><span>' +
+        '<b>' + esc(i.name) + '</b><br><small class="text-dim mono">' + esc(i.barcode) + "</small></span>" +
+        '<span class="badge badge-warn">' + i.stock_qty + " left</span></div>").join("")
+        : '<p class="text-dim text-sm">Nothing is running low. The shelf is healthy.</p>';
     } catch (e) {
-      toast(e.message, "err");
+      if (!silent) toast(e.message, "err");
     }
   }
 
@@ -211,6 +275,7 @@
     const table = $("#invTable");
     S.clear(table).innerHTML =
       "<thead><tr><th>Product</th><th>Barcode</th><th class='num'>Price</th><th class='num'>Stock</th>" +
+      "<th class='num'>Weight</th><th>Mfg / Exp</th>" +
       "<th class='num'>Sold</th><th class='num'>Revenue</th><th></th></tr></thead>";
     const body = el("tbody");
     rows.forEach((i) => {
@@ -221,6 +286,11 @@
         "<td class='mono text-sm'>" + esc(i.barcode) + "</td>" +
         "<td class='num'>" + rupee(i.price_paise) + "</td>" +
         "<td class='num'><b class='" + (i.is_low ? "amber" : "") + "'>" + i.stock_qty + "</b></td>" +
+        "<td class='num text-sm'>" + (i.weight_g ? i.weight_g + " g" : "-") + "</td>" +
+        "<td class='text-sm text-dim'>" +
+        (i.manufactured_date || i.expiry_date
+          ? esc((i.manufactured_date || "-").slice(0, 10)) + " / " + esc((i.expiry_date || "-").slice(0, 10))
+          : "-") + "</td>" +
         "<td class='num'>" + i.units_sold + "</td>" +
         "<td class='num'>" + rupee(i.revenue_paise) + "</td>" +
         "<td><div class='row-actions'><button class='btn btn-ghost btn-sm' data-barcode='" + esc(i.barcode) +
@@ -235,7 +305,7 @@
     table.appendChild(body);
     if (!rows.length) {
       const tb = el("tbody");
-      tb.innerHTML = '<tr><td colspan="7" class="text-dim center-text" style="padding:24px">No products match.</td></tr>';
+      tb.innerHTML = '<tr><td colspan="9" class="text-dim center-text" style="padding:24px">No products match.</td></tr>';
       table.appendChild(tb);
     }
   }
@@ -243,18 +313,17 @@
   async function doRestock() {
     const err = $("#rsErr");
     err.classList.add("hidden");
-    const barcode = $("#rsBarcode").value.trim();
-    const quantity = Number($("#rsQty").value || 0);
-    const pricePaise = $("#rsPrice").value ? Number($("#rsPrice").value) : null;
     const payload = {
-      barcode: barcode,
-      quantity: quantity,
-      price_paise: pricePaise,
+      barcode: $("#rsBarcode").value.trim(),
+      quantity: Number($("#rsQty").value || 0),
+      price_paise: $("#rsPrice").value ? Number($("#rsPrice").value) : null,
       batch_no: $("#rsBatch").value.trim() || null,
+      weight_g: $("#rsWeight").value ? Number($("#rsWeight").value) : null,
+      manufactured_date: $("#rsMfg").value || null,
       expiry_date: $("#rsExpiry").value || null,
       note: $("#rsNote").value.trim() || null,
     };
-    if (!barcode || payload.quantity < 1) {
+    if (!payload.barcode || payload.quantity < 1) {
       err.textContent = "Enter a barcode and a quantity of at least 1.";
       err.classList.remove("hidden");
       return;
@@ -268,7 +337,7 @@
         // than dead-ending, ask for the item details and create it here, so
         // stock staff can list what they are holding.
         if (e2 && e2.code === "barcode_unknown") {
-          const ok = await askNewProduct(barcode, quantity, pricePaise);
+          const ok = await askNewProduct(payload);
           if (!ok) { await loadInventory(); return; }
           res = await post("/api/staff/products", ok);
         } else {
@@ -286,10 +355,10 @@
   }
 
   /* Barcode is not in the catalogue: collect just enough to list the item. */
-  function askNewProduct(barcode, quantity, pricePaise) {
+  function askNewProduct(restock) {
     return new Promise((resolve) => {
       const name = prompt(
-        "Barcode " + barcode + " is not in the catalogue.\n\n" +
+        "Barcode " + restock.barcode + " is not in the catalogue.\n\n" +
         "Product name:", ""
       );
       if (!name || !name.trim()) { resolve(null); return; }
@@ -297,20 +366,23 @@
       const category = prompt("Category (optional):", "General") || "General";
       const gstRaw = prompt("GST percent (0 / 5 / 12 / 18 / 28):", "5");
       const mrpRaw = prompt(
-        "MRP in rupees" + (pricePaise ? " (sell price Rs." + (pricePaise / 100).toFixed(2) + ")" : "") + ":",
-        pricePaise ? (pricePaise / 100).toFixed(2) : "0"
+        "MRP in rupees" + (restock.price_paise ? " (sell price Rs." + (restock.price_paise / 100).toFixed(2) + ")" : "") + ":",
+        restock.price_paise ? (restock.price_paise / 100).toFixed(2) : "0"
       );
       const gst = Number(gstRaw);
       const mrp = Number((mrpRaw || "0").replace(/[^\d.]/g, ""));
       resolve({
-        barcode: barcode,
+        barcode: restock.barcode,
         name: name.trim(),
         brand: brand.trim(),
         category: category.trim() || "General",
         gst_percent: Number.isFinite(gst) ? gst : 5,
         mrp_paise: Number.isFinite(mrp) ? Math.round(mrp * 100) : 0,
-        stock_qty: quantity,
-        price_paise: pricePaise,
+        stock_qty: restock.quantity,
+        price_paise: restock.price_paise,
+        weight_g: restock.weight_g || 0,
+        manufactured_date: restock.manufactured_date || null,
+        expiry_date: restock.expiry_date || null,
       });
     });
   }
@@ -337,142 +409,43 @@
     }
   }
 
-  /* ------------------------------------------------------------------ exit */
-  async function startCam() {
-    if (state.camOn || !("Html5Qrcode" in window)) return;
+  /* ------------------------------------------------------- restock camera */
+  /* Restock works by scanning only: the barcode comes off the product,
+     never a typed field, so wrong-item restocks cannot happen. */
+  async function startRsCam() {
+    if (state.rsCamOn || !("Html5Qrcode" in window) || !$("#rsMount")) return;
     try {
-      state.scanner = new Html5Qrcode("qrMount", { verbose: false });
-      // Try the rear camera, then loosen the constraint. `exact: "environment"`
-      // throws OverconstrainedError on desktops, leaving the camera dead.
-      const attempts = [
-        { facingMode: { exact: "environment" } },
-        { facingMode: { ideal: "environment" } },
-        { facingMode: "environment" },
-        true,
-      ];
-      let started = false, lastErr = null;
-      for (const constraints of attempts) {
-        try {
-          await state.scanner.start(constraints,
-            { fps: 10, qrbox: { width: 240, height: 240 }, aspectRatio: 1 }, onQr, () => {});
-          started = true;
-          break;
-        } catch (err) {
-          lastErr = err;
-          const nm = String((err && (err.name || err.message)) || "");
-          if (/NotAllowed|Permission|Security/i.test(nm)) break;
-          try { state.scanner.clear(); } catch (e) { /* ignore */ }
-        }
-      }
-      if (!started) throw lastErr || new Error("No camera available");
-      state.camOn = true;
-      $("#btnQrCam").innerHTML = icon("camera") + "<span>Stop camera</span>";
+      state.rsScanner = new Html5Qrcode("rsMount", { verbose: false });
+      await state.rsScanner.start({ facingMode: "environment" },
+        { fps: 10, qrbox: { width: 260, height: 120 } }, onRsScan, () => {});
+      state.rsCamOn = true;
+      $("#btnRsCam").innerHTML = icon("camera") + "<span>Stop camera</span>";
     } catch (e) {
-      toast("Camera unavailable. Paste the pass code instead.", "info", 4200);
+      toast("Camera unavailable. Check the camera permission.", "err", 4200);
     }
   }
 
-  function stopCam() {
-    if (state.scanner && state.camOn) {
-      state.scanner.stop().catch(() => {}).then(() => state.scanner.clear()).catch(() => {});
+  function stopRsCam() {
+    if (state.rsScanner && state.rsCamOn) {
+      state.rsScanner.stop().catch(() => {}).then(() => state.rsScanner.clear()).catch(() => {});
     }
-    state.scanner = null;
-    state.camOn = false;
+    state.rsScanner = null;
+    state.rsCamOn = false;
   }
 
-  function toggleCam() {
-    if (state.camOn) { stopCam(); $("#btnQrCam").innerHTML = icon("camera") + "<span>Start camera</span>"; }
-    else startCam();
+  function toggleRsCam() {
+    if (state.rsCamOn) { stopRsCam(); $("#btnRsCam").innerHTML = icon("camera") + "<span>Scan barcode</span>"; }
+    else startRsCam();
   }
 
-  function onQr(text) {
+  function onRsScan(text) {
     const code = String(text || "").trim();
     if (!code) return;
     S.haptics(20);
-    verify(code);
-  }
-
-  async function verify(code) {
-    if (!code) { toast("Scan or paste a pass first", "info"); return; }
-    const host = $("#verdictHost");
-    host.innerHTML = '<div class="stack gap-10" style="justify-items:center"><div class="spinner spinner-lg"></div><p class="text-dim text-sm">Checking the pass</p></div>';
-    try {
-      const res = await post("/api/staff/exit/verify", { code: code });
-      host.innerHTML =
-        '<div class="verdict ok"><div class="v-ic">' + icon("check") + "</div>" +
-        "<h3>Exit approved</h3><p class='text-sm'>" + esc(res.message) + "</p>" +
-        "<div class='grid' style='gap:8px;margin-top:16px;text-align:left'>" +
-        kv("Order", res.order_no) + kv("Bill", res.bill_no) + kv("Customer", res.customer_name) +
-        kv("Paid via", res.paid_via) + kv("Items", res.item_count) + kv("Total", rupee(res.total_paise)) +
-        "</div></div>";
-      S.haptics(40);
-      toast("Exit approved", "ok");
-      loadOverview();
-    } catch (e) {
-      host.innerHTML =
-        '<div class="verdict bad"><div class="v-ic">' + icon("x") + "</div>" +
-        "<h3>Do not allow exit</h3><p class='text-sm'>" + esc(e.message) + "</p>" +
-        "<small class='text-dim'>Code: " + esc(String(e.code || "")) + "</small></div>";
-      S.haptics([30, 60, 30]);
-      toast(e.message, "err", 5000);
-    }
-  }
-
-  function kv(k, v) {
-    return '<div class="row between text-sm"><span class="text-dim">' + esc(k) + "</span><b>" +
-      esc(v == null ? "-" : v) + "</b></div>";
-  }
-
-  /* ------------------------------------------------------------------ cash */
-  async function loadCash() {
-    try {
-      renderCashTable(await get("/api/staff/pending-cash"));
-    } catch (e) { toast(e.message, "err"); }
-  }
-
-  function renderCashTable(list) {
-    const table = S.clear($("#cashTable"));
-    table.innerHTML = "<thead><tr><th>Order</th><th>When</th><th class='num'>Items</th><th class='num'>Amount</th><th></th></tr></thead>";
-    const body = el("tbody");
-    if (!list.length) {
-      body.innerHTML = '<tr><td colspan="5" class="text-dim center-text" style="padding:26px">Cash counter is clear.</td></tr>';
-    }
-    list.forEach((o) => {
-      const tr = el("tr");
-      tr.innerHTML =
-        "<td class='mono'>" + esc(o.order_no) + "</td>" +
-        "<td class='text-sm text-dim'>" + esc(date(o.placed_at, true)) + "</td>" +
-        "<td class='num'>" + o.item_count + "</td>" +
-        "<td class='num'><b>" + rupee(o.total_paise) + "</b></td>" +
-        "<td><div class='row-actions'><button class='btn btn-primary btn-sm' type='button'>Confirm cash</button></div></td>";
-      tr.querySelector("button").addEventListener("click", () => confirmCash(o.order_no));
-      body.appendChild(tr);
-    });
-    table.appendChild(body);
-  }
-
-  async function confirmCashByNo() {
-    const v = $("#cashOrder").value.trim();
-    if (!v) { toast("Enter an order number", "info"); return; }
-    await confirmCash(v.toUpperCase());
-  }
-
-  async function confirmCash(orderNo) {
-    const err = $("#cashErr");
-    err.classList.add("hidden");
-    try {
-      const res = await post("/api/staff/cash/confirm", { order_no: orderNo });
-      toast(res.message, "ok", 4200);
-      $("#cashOrder").value = "";
-      loadCash();
-      loadOverview();
-      return res;
-    } catch (e) {
-      err.textContent = e.message;
-      err.classList.remove("hidden");
-      toast(e.message, "err", 4600);
-      throw e;
-    }
+    $("#rsBarcode").value = code;
+    toast("Scanned " + code, "ok", 1600);
+    stopRsCam();
+    $("#btnRsCam").innerHTML = icon("camera") + "<span>Scan barcode</span>";
   }
 
   /* ----------------------------------------------------------------- sales */
@@ -498,6 +471,210 @@
         Math.round((t.units_sold / max) * 100) + "%;animation-delay:" + i * 60 + "ms'></div></div></div>").join("")
         : '<p class="text-dim text-sm">No sales yet.</p>';
     } catch (e) { toast(e.message, "err"); }
+  }
+
+  /* --------------------------------------------------------------- offers */
+  /* Offers belong to the branch: the console only sells down stock it has.
+     The API locks every offer created here to the signed-in staff's branch. */
+  async function loadOffers() {
+    try {
+      if (!state.inventory) loadInventory();
+      state.offers = await get("/api/staff/offers");
+      renderOfferPicker();
+      renderOffers();
+    } catch (e) { toast(e.message, "err"); }
+  }
+
+  function offerValue(o) {
+    return o.offer_type === "percent" ? o.discount_percent + "% off"
+      : o.offer_type === "flat" ? rupee(o.discount_paise) + " off"
+        : o.offer_type === "buy_x_get_y" ? "buy " + o.buy_qty + " get " + o.get_qty + " free"
+          : "combo at " + rupee(o.combo_price_paise);
+  }
+
+  function renderOffers() {
+    const offers = state.offers || [];
+    const table = S.clear($("#oTable"));
+    table.innerHTML = "<thead><tr><th>Offer</th><th class='num'>Value</th><th>Items</th><th>Scope</th><th>State</th><th></th></tr></thead>";
+    const body = el("tbody");
+    if (!offers.length) {
+      body.innerHTML = '<tr><td colspan="6" class="text-dim center-text" style="padding:24px">No offers at this branch yet. Create the first one above.</td></tr>';
+      table.appendChild(body);
+      return;
+    }
+    const byId = {};
+    ((state.inventory && state.inventory.items) || []).forEach((i) => { byId[i.product_id] = i; });
+    offers.forEach((o) => {
+      const items = o.product_ids.length > 1
+        ? o.product_ids.length + " items: " + o.product_ids.map((pid) => byId[pid] ? byId[pid].name : "removed item").slice(0, 3).join(", ") +
+          (o.product_ids.length > 3 ? " +" + (o.product_ids.length - 3) : "")
+        : o.product_ids.length === 1
+          ? (byId[o.product_ids[0]] ? byId[o.product_ids[0]].name : "removed item")
+          : "-";
+      const tr = el("tr");
+      tr.innerHTML =
+        "<td><div class='stack'><b>" + esc(o.name) + "</b><small class='text-dim'>" +
+        esc(items) + "</small></div></td>" +
+        "<td class='num'><b>" + esc(offerValue(o)) + "</b></td>" +
+        "<td class='num'>" + o.product_ids.length + "</td>" +
+        "<td><span class='badge badge-info'>this branch</span>" + (o.is_stackable ? " <span class='badge'>stacks</span>" : "") + "</td>" +
+        "<td><span class='badge " + (o.is_active ? "badge-ok" : "badge-danger") + "'>" + (o.is_active ? "live" : "paused") + "</span></td>" +
+        "<td><div class='row-actions'><button class='btn btn-sm " + (o.is_active ? "btn-ghost" : "btn-ok") +
+        "' type='button'>" + (o.is_active ? "Pause" : "Activate") + "</button></div></td>";
+      tr.querySelector("button").addEventListener("click", () => toggleOffer(o));
+      body.appendChild(tr);
+    });
+    table.appendChild(body);
+  }
+
+  async function toggleOffer(o) {
+    try {
+      await patch("/api/staff/offers/" + o.id, {
+        name: o.name,
+        description: o.description,
+        offer_type: o.offer_type,
+        product_ids: o.product_ids,
+        branch_id: o.branch_id,
+        discount_percent: o.discount_percent,
+        discount_paise: o.discount_paise,
+        buy_qty: o.buy_qty,
+        get_qty: o.get_qty,
+        combo_price_paise: o.combo_price_paise,
+        priority: o.priority,
+        is_stackable: o.is_stackable,
+        max_discount_paise: o.max_discount_paise,
+        is_active: !o.is_active,
+      });
+      toast(o.name + (o.is_active ? " paused" : " back on"), "ok");
+      loadOffers();
+    } catch (e) { toast(e.message, "err"); }
+  }
+
+  function renderOfferTypeFields() {
+    const t = $("#ofType").value;
+    $$("[data-tfield]").forEach((f) => f.classList.toggle("hidden", f.dataset.tfield !== t));
+  }
+
+  function renderOfferPicker() {
+    renderOfferChips();
+    const host = S.clear($("#ofPicker"));
+    const inv = (state.inventory && state.inventory.items) || [];
+    if (!inv.length) {
+      if (state.offerPicks.length) return;
+      host.appendChild(el("p", { class: "text-dim text-sm", text: "Your shelf is empty — add a product below or restock first, then offers can use it." }));
+      return;
+    }
+    const q = $("#ofSearch").value.trim().toLowerCase();
+    const chosen = new Set(state.offerPicks.map((p) => p.product_id));
+    const rows = inv
+      .filter((i) => !chosen.has(i.product_id) && (!q || i.name.toLowerCase().includes(q) || i.barcode.includes(q)))
+      .slice(0, q ? 8 : 5);
+    if (!rows.length) {
+      host.appendChild(el("p", { class: "text-dim text-xs", text: q ? "Nothing on the shelf matches." : "Search the shelf above to pick offer items." }));
+      return;
+    }
+    rows.forEach((i) => {
+      const row = el("div", { class: "row between card-glass card-pad" });
+      row.innerHTML =
+        '<div class="stack gap-0"><b class="text-sm">' + esc(i.name) + "</b>" +
+        "<small class='text-dim mono'>" + esc(i.barcode) + (i.brand ? " / " + esc(i.brand) : "") + "</small></div>" +
+        '<div class="row gap-10"><span class="mono text-sm">' + rupee(i.price_paise) + "</span>" +
+        '<button class="icon-btn sm" type="button" aria-label="Add to offer">' + icon("plus") + "</button></div>";
+      row.querySelector("button").addEventListener("click", () => {
+        state.offerPicks.push(i);
+        renderOfferPicker();
+      });
+      host.appendChild(row);
+    });
+  }
+
+  function renderOfferChips() {
+    const host = $("#ofChips");
+    host.classList.toggle("hidden", !state.offerPicks.length);
+    S.clear(host).innerHTML = state.offerPicks.map((i) =>
+      '<span class="badge badge-brand" style="padding-right:6px">' + esc(i.name) +
+      '<button type="button" aria-label="Remove" data-unpick="' + esc(i.product_id) +
+      '" style="background:none;border:0;color:inherit;cursor:pointer;padding:0 2px 0 4px;line-height:1">' + icon("x") + "</button></span>").join("");
+  }
+
+  async function addOffer() {
+    const err = $("#ofErr");
+    err.classList.add("hidden");
+    const fail = (m) => { err.textContent = m; err.classList.remove("hidden"); return true; };
+    if (!state.offerPicks.length) return fail("Pick at least one shelf item for the offer.");
+    const name = $("#ofName").value.trim();
+    if (name.length < 2) return fail("Give the offer a name.");
+    const type = $("#ofType").value;
+    const payload = {
+      name: name,
+      offer_type: type,
+      product_ids: state.offerPicks.map((p) => p.product_id),
+      priority: 50,
+      is_stackable: $("#ofStack").classList.contains("on"),
+      max_discount_paise: $("#ofMax").value ? Number($("#ofMax").value) : null,
+      is_active: true,
+    };
+    if (type === "percent") {
+      payload.discount_percent = Number($("#ofPct").value || 0);
+      if (payload.discount_percent < 1) return fail("Set the discount percent between 1 and 100.");
+    } else if (type === "flat") {
+      payload.discount_paise = Number($("#ofFlat").value || 0);
+      if (payload.discount_paise < 1) return fail("Set the flat discount in paise (at least 1).");
+    } else if (type === "buy_x_get_y") {
+      payload.buy_qty = Number($("#ofBuy").value || 0);
+      payload.get_qty = Number($("#ofGet").value || 0);
+      if (payload.buy_qty < 1 || payload.get_qty < 1) return fail("Set both the buy and free quantities.");
+    } else {
+      payload.combo_price_paise = Number($("#ofCombo").value || 0);
+      payload.min_qty = 2;
+      if (payload.combo_price_paise < 1) return fail("Set the combo price in paise (at least 1).");
+    }
+    const btn = $("#ofGo");
+    btn.innerHTML = '<span class="spinner"></span><span>Creating</span>';
+    try {
+      await post("/api/staff/offers", payload);
+      toast(name + " is live at your branch", "ok", 4200);
+      $("#ofName").value = "";
+      $("#ofSearch").value = "";
+      state.offerPicks = [];
+      await loadOffers();
+    } catch (e) { fail(e.message); }
+    finally { btn.innerHTML = icon("tag") + "<span>Create offer</span>"; }
+  }
+
+  /* --------------------------------------------- add a product to the shelf */
+  async function addShelfProduct() {
+    const err = $("#npErr");
+    err.classList.add("hidden");
+    const fail = (m) => { err.textContent = m; err.classList.remove("hidden"); return true; };
+    const barcode = $("#npBarcode").value.trim();
+    const name = $("#npName").value.trim();
+    if (!barcode || !name) return fail("Barcode and product name are required.");
+    if (barcode.length < 8) return fail("Barcodes are 8 digits or more.");
+    const payload = {
+      barcode: barcode,
+      name: name,
+      brand: $("#npBrand").value.trim(),
+      category: $("#npCategory").value.trim() || "General",
+      gst_percent: Number($("#npGst").value || 5),
+      unit: $("#npUnit").value || "pc",
+      mrp_paise: Number($("#npMrp").value || 0),
+      stock_qty: Number($("#npStock").value || 0),
+      low_stock_threshold: Number($("#npLow").value || 5),
+      weight_g: Number($("#npWeight").value || 0),
+      manufactured_date: $("#npMfg").value || null,
+      expiry_date: $("#npExp").value || null,
+    };
+    if ($("#npPrice").value) payload.price_paise = Number($("#npPrice").value);
+    const btn = $("#npGo");
+    btn.innerHTML = '<span class="spinner"></span><span>Listing</span>';
+    try {
+      const res = await post("/api/staff/products", payload);
+      toast(res.message || (name + " is on the shelf"), "ok", 4200);
+      $("#npBarcode").value = ""; $("#npName").value = ""; $("#npBrand").value = "";
+      await loadInventory();
+    } catch (e) { fail(e.message); }
+    finally { btn.innerHTML = icon("box") + "<span>Put on the shelf</span>"; }
   }
 
   /* ----------------------------------------------------------------- utils */

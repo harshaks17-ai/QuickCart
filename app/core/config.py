@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     payment_verify_interval_seconds: int = 20
     payment_verify_max_attempts: int = 30
     rate_limit_auth_per_minute: int = 10
+    login_lockout_attempts: int = 5
+    login_lockout_window_seconds: int = 600
     seed_on_startup: bool = True
 
     razorpay_key_id: str = ""
@@ -47,6 +49,8 @@ class Settings(BaseSettings):
     apple_client_secret: str = ""
 
     storage_dir: Path = BASE_DIR / "storage"
+
+    max_logo_bytes: int = 2 * 1024 * 1024
 
     @property
     def google_enabled(self) -> bool:
@@ -86,9 +90,14 @@ class Settings(BaseSettings):
     def bills_dir(self) -> Path:
         return self.storage_dir / "bills"
 
+    @property
+    def logos_dir(self) -> Path:
+        return self.storage_dir / "logos"
+
     def ensure_dirs(self) -> None:
         self.storage_dir.mkdir(parents=True, exist_ok=True)
         self.bills_dir.mkdir(parents=True, exist_ok=True)
+        self.logos_dir.mkdir(parents=True, exist_ok=True)
 
 
 @lru_cache

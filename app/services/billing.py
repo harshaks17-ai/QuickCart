@@ -21,6 +21,59 @@ def format_rupees(paise: int) -> str:
     return f"{sign}Rs.{paise // 100}.{paise % 100:02d}"
 
 
+def _store_logo_path(store: Store) -> Path | None:
+    """The uploaded logo, or the bundled brand mark — whichever the store has.
+
+    Uploaded logos live under /logos; shipped brand art under /brand-logos
+    (web/logos on disk). The bill must carry the supermarket's own mark."""
+    url = (getattr(store, "logo_url", None) or "").strip()
+    if not url:
+        return None
+    name = url.split("/")[-1]
+    web_dir = Path(__file__).resolve().parents[2] / "web"
+    candidates = [settings.logos_dir / name, web_dir / "logos" / name]
+    for cand in candidates:
+        if cand.exists():
+            return cand
+    return None
+
+
+_ONES = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+         "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
+         "Seventeen", "Eighteen", "Nineteen"]
+_TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"]
+
+
+def _two(n: int) -> str:
+    return _ONES[n] if n < 20 else _TENS[n // 10] + (" " + _ONES[n % 10] if n % 10 else "")
+
+
+def _three(n: int) -> str:
+    return (_ONES[n // 100] + " Hundred" + (" " + _two(n % 100) if n % 100 else "")) if n >= 100 else _two(n)
+
+
+def amount_in_words(paise: int) -> str:
+    """Indian numbering: 'Rs. Seven Hundred Forty Four and Paise Forty Five only'."""
+    rupees, cents = divmod(abs(int(paise)), 100)
+    if rupees == 0:
+        words = "Zero"
+    else:
+        parts = []
+        crore, rupees = divmod(rupees, 10_000_000)
+        lakh, rupees = divmod(rupees, 100_000)
+        thousand, rupees = divmod(rupees, 1_000)
+        if crore:
+            parts.append(_two(crore) + " Crore")
+        if lakh:
+            parts.append(_two(lakh) + " Lakh")
+        if thousand:
+            parts.append(_two(thousand) + " Thousand")
+        if rupees:
+            parts.append(_three(rupees))
+        words = " ".join(parts)
+    return f"Rs. {words} and Paise {cents:02d} only"
+
+
 def next_bill_number(db: Session, branch: Branch) -> str:
     counter = db.get(BillCounter, branch.id, with_for_update=False)
     if counter is None:
@@ -108,7 +161,20 @@ def build_bill_pdf(db: Session, order: Order, bill: Bill, branch: Branch, store:
     )
 
     flow: list = []
+    # the supermarket's own logo: uploaded image or bundled brand mark
+    logo_path = _store_logo_path(store)
+    if logo_path is not None:
+        try:
+            from reportlab.platypus import Image as RLImage
+
+            img = RLImage(str(logo_path), width=16 * mm, height=16 * mm)
+            img.hAlign = "CENTER"
+            flow.append(img)
+            flow.append(Spacer(1, 2 * mm))
+        except Exception:
+            pass
     flow.append(Paragraph(store.name.upper(), title))
+    flow.append(Paragraph("TAX INVOICE", center))
     flow.append(Paragraph(f"{branch.name} &middot; {branch.address}, {branch.city} {branch.pincode}", small))
     flow.append(Paragraph(f"GSTIN: {branch.gstin or 'NA'} &middot; Ph: {branch.phone or 'NA'}", small))
     flow.append(Spacer(1, 4 * mm))
@@ -196,6 +262,8 @@ def build_bill_pdf(db: Session, order: Order, bill: Bill, branch: Branch, store:
         )
     )
     flow.append(totals_tbl)
+    flow.append(Spacer(1, 2 * mm))
+    flow.append(Paragraph("Amount in words: " + amount_in_words(order.total_paise), small))
     flow.append(Spacer(1, 3 * mm))
 
     slabs = _gst_slabs(order)
@@ -230,6 +298,7 @@ def build_bill_pdf(db: Session, order: Order, bill: Bill, branch: Branch, store:
 
     flow.append(KeepTogether([Paragraph("Scan at the exit desk to verify this bill.", center), Spacer(1, 2 * mm)]))
     flow.append(Paragraph("Computer generated bill &middot; no signature required", small_center))
+    flow.append(Paragraph("Thank you for shopping with us. Please visit again.", small_center))
     flow.append(Spacer(1, 4 * mm))
 
     from reportlab.graphics.shapes import Drawing

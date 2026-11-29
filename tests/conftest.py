@@ -52,6 +52,8 @@ def clear_rate_limits():
     from app.api.routers import auth as auth_router
 
     auth_router._limiter.reset_all()
+    auth_router._login_guard.reset_all()
+    auth_router._otp_guard.reset_all()
     yield
     auth_router._limiter.reset_all()
 
@@ -70,6 +72,18 @@ def customer(client):
 @pytest.fixture()
 def staff(client):
     return auth_for(client, "store@scan2go.test")
+
+
+@pytest.fixture()
+def gate(client):
+    """Exit-gate desk login: its own account, its own branch."""
+    return auth_for(client, "9000000005")
+
+
+@pytest.fixture()
+def cashier(client):
+    """Cash-counter desk login: its own account, its own branch."""
+    return auth_for(client, "9000000006")
 
 
 @pytest.fixture()

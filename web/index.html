@@ -102,13 +102,22 @@
               <div class="stack gap-10 mt-12">
                 <div class="field">
                   <label for="pwId">Mobile or email</label>
-                  <input class="input" id="pwId" autocomplete="username" placeholder="you@example.com" />
+                  <input class="input" id="pwId" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="9876543210 or you@example.com" />
                 </div>
                 <div class="field">
                   <label for="pwPw">Password</label>
                   <input class="input" id="pwPw" type="password" autocomplete="current-password" placeholder="Your password" />
+                  <p class="hint">Case-sensitive — check the first letter.</p>
                 </div>
                 <button class="btn btn-ink btn-block" id="btnPwLogin" type="button">Sign in</button>
+                <div class="dev-fill hidden" id="devFill">
+                  <span class="dev-title">dev accounts &middot; one tap fills and signs in</span>
+                  <div class="row gap-8">
+                    <button class="btn btn-ghost btn-sm" data-fill="9000000003" type="button">Customer</button>
+                    <button class="btn btn-ghost btn-sm" data-fill="9000000002" type="button">Staff</button>
+                    <button class="btn btn-ghost btn-sm" data-fill="9000000001" type="button">Admin</button>
+                  </div>
+                </div>
               </div>
             </details>
 
@@ -143,8 +152,17 @@
   <!-- ========================================================= cities -->
   <main class="view" id="view-cities">
     <div class="wrap stack gap-18 page-pad">
+      <button class="resume-card hidden" id="resumeCard" type="button">
+        <span class="rc-pin" aria-hidden="true"></span>
+        <span class="rc-meta">
+          <small class="label" id="resumeKicker">Continue</small>
+          <b id="resumeBranch">-</b>
+          <span class="text-dim text-sm" id="resumeStore"></span>
+        </span>
+        <span class="rc-go" aria-hidden="true"></span>
+      </button>
+
       <div class="row gap-12 enter">
-        <button class="icon-btn is-dup-back" id="ciBack" type="button" aria-label="Go back"></button>
         <div class="stack grow" style="min-width:0">
           <h2 class="title-lg">Which city are you in?</h2>
           <p class="text-dim text-sm">We will show every QuickCart store near you.</p>
@@ -166,7 +184,6 @@
   <main class="view" id="view-stores">
     <div class="wrap stack gap-18 page-pad">
       <div class="row gap-12 enter">
-        <button class="icon-btn is-dup-back" id="stBack" type="button" aria-label="Back"></button>
         <div class="stack grow" style="min-width:0">
           <h2 class="title-md truncate" id="stTitle">Stores in your city</h2>
         </div>
@@ -185,12 +202,10 @@
   <main class="view" id="view-branches">
     <div class="wrap stack gap-18 page-pad">
       <div class="row gap-12 enter">
-        <button class="icon-btn is-dup-back" id="brBack" type="button" aria-label="Back"></button>
         <div class="store-hero card card-pad" id="brHero"></div>
       </div>
-      <p class="text-dim text-sm enter-2">Pick the location you are standing in.</p>
+      <p class="text-dim text-sm enter-2">Pick the location you are standing in. Scanning starts as soon as you choose.</p>
       <div id="branchList" class="stack gap-12"></div>
-      <button class="btn btn-primary btn-block btn-lg enter-3" id="btnStartScan" type="button"></button>
     </div>
   </main>
 
@@ -200,9 +215,7 @@
       <div class="scan-frame" id="scanFrame">
         <div class="scan-window" id="scanWindow">
           <div id="camMount" class="cam-mount"></div>
-          <div class="scan-vignette" aria-hidden="true"></div>
           <div class="scan-beam" aria-hidden="true"></div>
-          <div class="floor-grid" aria-hidden="true"></div>
           <div class="reticle" aria-hidden="true">
             <span class="c tl"></span><span class="c tr"></span><span class="c bl"></span><span class="c br"></span>
             <span class="bar"></span>
@@ -210,8 +223,8 @@
           <div class="scan-status" id="scanStatus">
             <span class="dot"></span><span id="scanHintText">Point at a product barcode</span>
           </div>
-          <button class="scan-x" id="scanClose" type="button" aria-label="Close scanner"></button>
         </div>
+        <button class="scan-x" id="scanClose" type="button" aria-label="Close scanner"></button>
       </div>
       <div class="scan-tools">
         <button class="scan-pill" id="btnFlip" type="button"></button>
@@ -226,6 +239,21 @@
           <span class="count-pill" id="cartCount">0</span>
         </div>
         <span class="cart-total mono tnum" id="sheetTotal">₹0.00</span>
+      </div>
+
+      <div class="card card-pad scan-detail hidden" id="scanDetail">
+        <div class="row between">
+          <span class="label">Last scanned</span>
+          <span class="badge badge-ok" id="sdBadge">in basket</span>
+        </div>
+        <b class="title-md" id="sdName">-</b>
+        <small class="text-dim" id="sdSub">-</small>
+        <div class="scan-specs">
+          <div class="spec"><span>Weight</span><b id="sdWeight">-</b></div>
+          <div class="spec"><span>Manufactured</span><b id="sdMfg">-</b></div>
+          <div class="spec"><span>Expiry</span><b id="sdExp">-</b></div>
+          <div class="spec"><span>Price</span><b id="sdPrice">-</b></div>
+        </div>
       </div>
 
       <div class="offers-strip" id="offersStrip"></div>
@@ -244,6 +272,7 @@
           <div class="row between"><span class="text-dim text-sm">MRP</span><span class="mono tnum" id="miniSub">₹0.00</span></div>
           <div class="row between" id="miniSaveRow" hidden>
             <span class="text-sm signal">You save</span><span class="mono tnum signal" id="miniSave">₹0.00</span></div>
+          <div class="row between"><span class="text-dim text-sm">Total weight</span><span class="mono tnum" id="miniWeight">0 g</span></div>
           <div class="row between total-row"><span>To pay</span><span class="mono tnum" id="miniTotal">₹0.00</span></div>
         </div>
         <button class="btn btn-primary btn-block" id="btnCheckout" type="button" disabled></button>
@@ -255,7 +284,6 @@
   <main class="view" id="view-checkout">
     <div class="wrap-tight stack gap-16 page-pad">
       <div class="row gap-12 enter">
-        <button class="icon-btn is-dup-back" id="coBack" type="button" aria-label="Back"></button>
         <div class="stack grow" style="min-width:0"><h2 class="title-md">Review and pay</h2>
         </div>
       </div>
@@ -276,6 +304,7 @@
         <div class="grand">
           <div class="row between"><span class="text-dim">MRP total</span><span class="mono tnum" id="coSub">₹0.00</span></div>
           <div class="row between" id="coDiscRow"><span class="signal">Discount</span><span class="mono tnum signal" id="coDisc">-₹0.00</span></div>
+          <div class="row between"><span class="text-dim">Total weight</span><span class="mono tnum" id="coWeight">0 g</span></div>
           <div class="row between total-row"><span>Amount payable</span><span class="mono tnum" id="coTotal">₹0.00</span></div>
         </div>
       </div>
@@ -337,6 +366,7 @@
         </div>
         <div class="qr-frame"><img id="qrImg" alt="Exit pass QR code" /><div class="qr-corners" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>
         <p class="hint center-text mt-12" id="passHint">Show this at the exit gate. One scan only.</p>
+        <p class="hint center-text mono" id="passCode" style="font-size:11px;word-break:break-all" hidden></p>
         <button class="btn btn-ghost btn-block mt-12" id="btnRefreshPass" type="button">Refresh pass</button>
       </div>
 
@@ -350,7 +380,7 @@
         <div class="divider"></div>
         <div class="gst-table" id="billGst"></div>
         <div class="grand">
-          <div class="row between"><span class="text-dim">MRP</span><span class="mono tnum" id="billSub">₹0.00</span></div>
+          <div class="row between"><span class="text-dim">MRP</span><span class="mono tnum" id="billMrp">₹0.00</span></div>
           <div class="row between" id="billDiscRow"><span class="signal">Discount</span><span class="mono tnum signal" id="billDisc">-₹0.00</span></div>
           <div class="row between total-row"><span>Total paid</span><span class="mono tnum" id="billTotal">₹0.00</span></div>
         </div>
@@ -367,7 +397,6 @@
   <main class="view" id="view-orders">
     <div class="wrap stack gap-16 page-pad">
       <div class="row gap-12 enter">
-        <button class="icon-btn is-dup-back" id="orBack" type="button" aria-label="Back"></button>
         <div class="stack"><span class="label">History</span><h2 class="title-md">My orders</h2></div>
       </div>
       <div id="ordersList" class="stack gap-12"></div>
@@ -378,7 +407,6 @@
   <main class="view" id="view-profile">
     <div class="wrap-tight stack gap-16 page-pad">
       <div class="row gap-12 enter">
-        <button class="icon-btn is-dup-back" id="pfBack" type="button" aria-label="Back"></button>
         <div class="stack"><span class="label">Account</span><h2 class="title-md">My profile</h2></div>
       </div>
 

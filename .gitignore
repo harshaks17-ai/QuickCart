@@ -21,3 +21,6 @@ certs/
 .vscode/
 *.log
 shots/
+
+storage/logos/
+tests/world.json

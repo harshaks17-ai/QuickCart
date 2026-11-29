@@ -29,7 +29,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.goto(BASE + "/", { waitUntil: "networkidle2" });
   await sleep(2500);
 
+  // restoreLocation may still be resolving; start from wherever it settles
   const view = () => page.evaluate(() => (document.querySelector(".view.active") || {}).id || "-");
+  if ((await view()) === "view-cities") await page.waitForSelector("#cityGrid .city-card", { timeout: 20000 });
   const backVisible = () => page.evaluate(() => {
     const b = document.getElementById("btnBackTop");
     if (!b) return false;
@@ -50,14 +52,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 console.log("walk forward:");
 const forward = [];
-for (const step of ["city", "store", "branch"]) {
-  if (step === "city") {
-    await page.evaluate((want) => {
-      const cards = Array.from(document.querySelectorAll("#cityGrid .city-card"));
-      const t = cards.find((c) => (c.textContent || "").toLowerCase().includes(want.toLowerCase())) || cards[0];
-      if (t) t.click();
-    }, CITY);
-  } else {
+  // the app restores a saved location before it renders anything, so wait for
+  // the grid rather than assuming it is already there
+  await page.waitForSelector("#cityGrid .city-card", { timeout: 20000 });
+
+  for (const step of ["city", "store", "branch"]) {
+    if (step === "city") {
+      await page.evaluate((want) => {
+        const cards = Array.from(document.querySelectorAll("#cityGrid .city-card"));
+        const t = cards.find((c) => (c.textContent || "").toLowerCase().includes(want.toLowerCase())) || cards[0];
+        if (t) t.click();
+      }, CITY);
+    } else {
     await page.evaluate((sel) => {
       const n = document.querySelector(sel);
       if (n) n.click();

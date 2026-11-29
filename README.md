@@ -53,6 +53,12 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
+The last seed command creates only the administrator login (admin-only, production-like). To load the full demo world (12 supermarket brands, 96 branches, products, offers and the `customer@scan2go.test` / `store@scan2go.test` / `admin@scan2go.test` accounts, all password `scan2go123`) for trying the app locally, run instead:
+
+```powershell
+.\.venv\Scripts\python.exe -m app.seed --demo
+```
+
 Useful extras:
 
 ```powershell

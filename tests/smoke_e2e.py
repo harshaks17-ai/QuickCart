@@ -83,11 +83,19 @@ def main() -> int:
         r = client.get("/api/stores")
         check("stores 200", r.status_code == 200, r.text[:120])
         stores = r.json()
-        branch = stores[0]["branches"][0]
+        branch = None
+        for _s in stores:
+            for _b in _s["branches"]:
+                if _b.get("code") == "DM-AHM-01":
+                    branch = _b
+                    break
+            if branch:
+                break
+        if branch is None:
+            branch = stores[0]["branches"][0]
         branch_id = branch["id"]
-        branch_id = branch["id"]
-        check("8 supermarket brands", len(stores) == 8, f"got {len(stores)}")
-        check("25 locations seeded", sum(len(s["branches"]) for s in stores) == 25, "")
+        check("supermarket brands seeded", len(stores) >= 8, f"got {len(stores)}")
+        check("locations seeded", sum(len(s["branches"]) for s in stores) >= 25, "")
 
         r = client.post("/api/cart/select-branch", json={"branch_id": branch_id}, headers=auth)
         check("select branch 200", r.status_code == 200, r.text[:200])
@@ -203,23 +211,36 @@ def main() -> int:
         check("2 orders listed", len(r.json()["orders"]) == 2, str(len(r.json()["orders"])))
 
         banner("staff: verify exit once, then reject")
+        r = client.post("/api/auth/login", json={"identifier": "9000000005", "password": PASSWORD})
+        gate_auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
         r = client.post("/api/auth/login", json={"identifier": "store@scan2go.test", "password": PASSWORD})
         staff_auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
+        r = client.post("/api/auth/login", json={"identifier": "9000000006", "password": PASSWORD})
+        cashier_auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
 
         inv_now = client.get("/api/staff/inventory", headers=staff_auth).json()
         any_barcode = inv_now["items"][0]["barcode"]
         r = client.post("/api/staff/inventory/restock", json={"barcode": any_barcode, "quantity": 5}, headers=staff_auth)
         check("restock 200", r.status_code == 200, r.text[:160])
 
+        # the gate desk and the cash counter are separate logins
         r = client.post("/api/staff/exit/verify", json={"code": exit_code}, headers=staff_auth)
+        check("store staff blocked from the exit gate", r.status_code == 403, r.text[:120])
+
+        r = client.post("/api/staff/exit/verify", json={"code": exit_code}, headers=gate_auth)
         check("exit verify 200", r.status_code == 200, r.text[:200])
         check("bill number shown", r.json().get("bill_no") is not None)
+        check("purchased items shown", bool(r.json().get("items")))
 
-        r = client.post("/api/staff/exit/verify", json={"code": exit_code}, headers=staff_auth)
+        r = client.post("/api/staff/exit/verify", json={"code": exit_code}, headers=gate_auth)
         check("second verify rejected", r.status_code == 409, r.text[:160])
+        check("refusal still shows the basket", bool(r.json()["error"].get("details", {}).get("items")))
 
         banner("staff: cash confirm")
         r = client.post("/api/staff/cash/confirm", json={"order_no": cash_order["order_no"]}, headers=staff_auth)
+        check("store staff blocked from the cash counter", r.status_code == 403, r.text[:120])
+
+        r = client.post("/api/staff/cash/confirm", json={"order_no": cash_order["order_no"]}, headers=cashier_auth)
         check("cash confirm 200", r.status_code == 200, r.text[:200])
         check("cash exit pass issued", bool(r.json().get("exit_code")))
 

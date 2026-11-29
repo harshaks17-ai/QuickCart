@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from app.schemas.common import CamelBase, ORMBase
 
@@ -80,6 +80,9 @@ class ScanResultOut(CamelBase):
     price_paise: int | None = None
     stock_qty: int | None = None
     in_cart_qty: int | None = None
+    weight_g: int | None = None
+    manufactured_date: str | None = None
+    expiry_date: str | None = None
     offers: list["OfferChip"] = []
 
 
@@ -111,6 +114,10 @@ class CartLineOut(CamelBase):
     price_changed: bool = False
     current_price_paise: int = 0
     available_qty: int = 0
+    weight_g: int = 0
+    total_weight_g: int = 0
+    manufactured_date: str | None = None
+    expiry_date: str | None = None
 
 
 class GstSlabOut(CamelBase):
@@ -145,6 +152,7 @@ class CartOut(CamelBase):
     gst_total_paise: int
     total_paise: int
     saved_paise: int
+    total_weight_g: int = 0
     updated_at: datetime | None = None
 
 
@@ -192,30 +200,13 @@ class CatalogItemOut(CamelBase):
 ProductSearchOut.model_rebuild()
 
 
-class StaffProductCreate(CamelBase):
-    """What a store member types in when a new item arrives on the shelf."""
-
-    barcode: str = Field(min_length=8, max_length=32, pattern=r"^[0-9A-Za-z\-]+$")
-    name: str = Field(min_length=2, max_length=180)
-    brand: str = Field(default="", max_length=80)
-    category: str = Field(default="General", max_length=80)
-    hsn_code: str = Field(default="", max_length=12)
-    gst_percent: int = Field(default=5, ge=0, le=28)
-    unit: str = Field(default="pc", max_length=16)
-    mrp_paise: int = Field(default=0, ge=0, le=10_000_000)
-    image_hue: int = Field(default=20, ge=0, le=360)
-    # stocking is part of the same job: you do not add a product you cannot sell
-    stock_qty: int = Field(default=0, ge=0, le=100000)
-    price_paise: int | None = Field(default=None, ge=0, le=10_000_000)
-    batch_no: str | None = Field(default=None, max_length=40)
-    note: str | None = Field(default=None, max_length=200)
-
-
 class RestockRequest(CamelBase):
     barcode: str = Field(min_length=6, max_length=32)
     quantity: int = Field(ge=1, le=100000)
     price_paise: int | None = Field(default=None, ge=0, le=10_000_000)
     batch_no: str | None = Field(default=None, max_length=40)
+    weight_g: int | None = Field(default=None, ge=0, le=100_000)
+    manufactured_date: str | None = None
     expiry_date: str | None = None
     note: str | None = Field(default=None, max_length=200)
 
@@ -250,7 +241,9 @@ class InventoryRow(CamelBase):
     units_sold: int
     revenue_paise: int
     is_low: bool
+    weight_g: int = 0
     batch_no: str | None = None
+    manufactured_date: str | None = None
     expiry_date: str | None = None
 
 
@@ -274,14 +267,51 @@ class ExitVerifyOut(CamelBase):
     bill_no: str | None = None
     total_paise: int | None = None
     item_count: int | None = None
+    total_qty: int | None = None
     paid_via: str | None = None
     customer_name: str | None = None
+    items: list[dict] = []
     used_at: datetime | None = None
 
 
 class CashConfirmRequest(CamelBase):
-    order_no: str = Field(min_length=4, max_length=32)
+    order_no: str | None = Field(default=None, min_length=4, max_length=32)
+    bill_no: str | None = Field(default=None, min_length=4, max_length=32)
     note: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def _one_of_them(self):
+        if not (self.order_no or self.bill_no):
+            raise ValueError("Give the order number or the bill number.")
+        return self
+
+
+class CashLookupOut(CamelBase):
+    """What the cashier sees after scanning/typing the customer's bill."""
+    order_id: str
+    order_no: str
+    status: str
+    bill_no: str | None = None
+    customer_name: str
+    customer_phone: str | None = None
+    items: list[dict] = []
+    item_count: int = 0
+    total_qty: int = 0
+    subtotal_paise: int = 0
+    discount_total_paise: int = 0
+    gst_total_paise: int = 0
+    total_paise: int = 0
+    paid_at: datetime | None = None
+
+
+class ExitHistoryRow(CamelBase):
+    order_no: str
+    bill_no: str | None = None
+    customer_name: str | None = None
+    item_count: int = 0
+    total_paise: int = 0
+    paid_via: str | None = None
+    used_at: datetime | None = None
 
 
 class CashConfirmOut(CamelBase):

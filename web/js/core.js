@@ -203,6 +203,8 @@
     users: P('<circle cx="9" cy="8" r="3.4"/><path d="M2.5 20c1.3-3.2 3.7-4.8 6.5-4.8s5.2 1.6 6.5 4.8"/><path d="M16.5 5.2a3.4 3.4 0 0 1 0 6.6M18 20c-.4-2-1.4-3.5-2.8-4.4"/>'),
     tag: P('<path d="M12.6 3H20a1 1 0 0 1 1 1v7.4a2 2 0 0 1-.6 1.4l-8 8a2 2 0 0 1-2.8 0l-6.6-6.6a2 2 0 0 1 0-2.8l8-8a2 2 0 0 1 1.4-.6z"/><circle cx="16.5" cy="7.5" r="1.3"/>'),
     refresh: P('<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>'),
+    eye: P('<path d="M2 12s3.6-6.4 10-6.4S22 12 22 12s-3.6 6.4-10 6.4S2 12 2 12z"/><circle cx="12" cy="12" r="2.7"/>'),
+    eyeOff: P('<path d="M10.6 5.7A11 11 0 0 1 12 5.6c6.4 0 10 6.4 10 6.4a17.6 17.6 0 0 1-2.4 3.1M7.6 7.6C4.4 9.2 2 12 2 12s3.6 6.4 10 6.4a11 11 0 0 0 3.3-.5"/><path d="M9.9 9.9a2.9 2.9 0 1 0 4.2 4.2"/><path d="M3 3l18 18"/>'),
     camera: P('<path d="M4 8.5h3l1.6-2.2h6.8L17 8.5h3a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 20 19.5H4A1.5 1.5 0 0 1 2.5 18v-8A1.5 1.5 0 0 1 4 8.5z"/><circle cx="12" cy="14" r="3.6"/>'),
     keyboard: P('<rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>'),
     download: P('<path d="M12 3v12M7.5 10.5L12 15l4.5-4.5"/><path d="M4 20h16"/>'),
@@ -265,53 +267,51 @@
   };
 
   /* ---------------------------------------------------------------- logo */
-  /* "Lens": an aperture iris with a scan beam. Built at runtime so every
-     supermarket brand can wear its own colour. */
+  /* QuickCart mark: an orange-gradient tile with a white scanner ring,
+     barcode bars inside it and a diagonal tail. Built at runtime so custom
+     gradients stay possible.
+     opts.anim  = full intro (tile pops, ring draws, bars grow)   - splash
+     opts.spin  = animate the scan beam (default) or freeze it    - marks  */
   S.logo = function (opts) {
     const o = opts || {};
-    const a = o.accent || "#FF5A1F";
-    const b = o.accent2 || "#0E8F8F";
-    const plate = o.plate || "#14181F";
+    const a = o.accent || "#FF8A4C";
+    const b = o.accent2 || "#FF4D0F";
     const id = o.id || "lg" + Math.random().toString(36).slice(2, 8);
-    const cls = o.cls ? ' class="' + o.cls + '"' : "";
-    const spin = o.spin === false ? "" : ' style="transform-origin:50% 50%;animation:irisSpin 14s linear infinite"';
-    const beam = o.spin === false ? "" : ' style="animation:beamSweep 3.4s cubic-bezier(.16,1,.3,1) infinite"';
+    const anim = o.anim === true;
+    const spin = o.spin !== false;
+    const BARS = [
+      ["42", "3"], ["48", "1.5"], ["52", "4"], ["59", "2"], ["64", "1.5"], ["68", "3.5"],
+    ];
 
     return (
-      '<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"' + cls + " aria-hidden=\"true\">" +
+      '<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
       "<defs>" +
-      '<linearGradient id="' + id + 'a" x1="0" y1="0" x2="1" y2="1">' +
-      '<stop offset="0%" stop-color="' + a + '"/><stop offset="100%" stop-color="' + b + '"/></linearGradient>' +
-      '<linearGradient id="' + id + 'b" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#ffffff" stop-opacity=".82"/></linearGradient>' +
-      '<clipPath id="' + id + 'c"><rect x="2" y="2" width="60" height="60" rx="16"/></clipPath>' +
+      '<linearGradient id="' + id + 'bg" x1="0" y1="0" x2="1" y2="1">' +
+      '<stop offset="0" stop-color="' + a + '"/><stop offset="1" stop-color="' + b + '"/></linearGradient>' +
+      '<clipPath id="' + id + 'clip"><circle cx="58" cy="56" r="23"/></clipPath>' +
       "</defs>" +
-      '<g clip-path="url(#' + id + 'c)">' +
-      '<rect x="2" y="2" width="60" height="60" rx="16" fill="' + plate + '"/>' +
-      '<circle cx="32" cy="32" r="27" fill="url(#' + id + 'a)" opacity=".16"/>' +
-      /* aperture iris: three arcs at different radii, rotated */
-      '<g transform="rotate(0 32 32)"' + spin + ">" +
-      '<circle cx="32" cy="32" r="20" stroke="url(#' + id + 'a)" stroke-width="3.4" ' +
-      'stroke-linecap="round" stroke-dasharray="30 86" opacity=".95"/>' +
-      '<circle cx="32" cy="32" r="20" stroke="' + a + '" stroke-width="3.4" ' +
-      'stroke-linecap="round" stroke-dasharray="26 100" transform="rotate(120 32 32)" opacity=".7"/>' +
-      '<circle cx="32" cy="32" r="20" stroke="' + b + '" stroke-width="3.4" ' +
-      'stroke-linecap="round" stroke-dasharray="26 100" transform="rotate(240 32 32)" opacity=".85"/>' +
+      '<g class="' + (anim ? "stile" : "") + '">' +
+      '<rect width="120" height="120" rx="30" fill="url(#' + id + 'bg)"/>' +
+      /* scanner ring: the intro draws it, the resting logo keeps it whole */
+      (anim
+        ? '<circle class="sring" cx="58" cy="56" r="28" pathLength="190" fill="none" stroke="#FFFFFF" stroke-width="10"/>'
+        : '<circle cx="58" cy="56" r="28" fill="none" stroke="#FFFFFF" stroke-width="10"/>') +
+      /* barcode bars (intro grows them one by one) */
+      (anim
+        ? BARS.map(function (bar) {
+            return '<rect class="sbar" x="' + bar[0] + '" y="40" width="' + bar[1] + '" height="32" fill="#FFFFFF"/>';
+          }).join("")
+        : BARS.map(function (bar) {
+            return '<rect x="' + bar[0] + '" y="40" width="' + bar[1] + '" height="32" fill="#FFFFFF"/>';
+          }).join("")) +
+      /* scan beam sweeps inside the ring, forever on repeat visits */
+      '<g clip-path="url(#' + id + 'clip)">' +
+      '<path class="' + (anim || spin ? "sscan" : "") + '" d="M36 56 H80" stroke="#2DD4BF" stroke-width="2.5" stroke-linecap="round"/>' +
       "</g>" +
-      /* inner lens */
-      '<circle cx="32" cy="32" r="12.5" stroke="#ffffff" stroke-width="2.6" opacity=".92"/>' +
-      '<circle cx="32" cy="32" r="6.4" fill="url(#' + id + 'a)"/>' +
-      /* barcode bars inside the lens */
-      '<g stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" opacity=".95">' +
-      '<path d="M28 28.4v7.2"/><path d="M30.6 28.4v7.2"/><path d="M33.4 28.4v7.2"/><path d="M36 28.4v7.2"/>' +
+      (anim
+        ? '<path class="stail" pathLength="30" d="M76 74 L96 94" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round"/>'
+        : '<path d="M76 74 L96 94" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round"/>') +
       "</g>" +
-      /* scan beam sweeping through the plate */
-      '<g' + beam + ">" +
-      '<rect x="-4" y="30.6" width="72" height="2.8" rx="1.4" fill="url(#' + id + 'b)"/>' +
-      '<rect x="-4" y="29.4" width="72" height="5.2" rx="2.6" fill="url(#' + id + 'a)" opacity=".22"/>' +
-      "</g>" +
-      "</g>" +
-      '<rect x="2.6" y="2.6" width="58.8" height="58.8" rx="15.4" stroke="rgba(255,255,255,.28)" stroke-width="1.2"/>' +
       "</svg>"
     );
   };
@@ -453,12 +453,88 @@
     if (navigator.vibrate) { try { navigator.vibrate(ms || 12); } catch (e) {} }
   };
 
+  /* ------------------------------------------------------------ passwords */
+  /* Phones type passwords blind: one tap must reveal what was typed. Wraps
+     each password input in .pw-wrap and floats an eye button inside it, so it
+     lines up whatever sits around the field (labels, hints, console gates). */
+  S.wirePasswordToggles = function (root) {
+    root = root || document;
+    root.querySelectorAll("input[type=password]").forEach((inp) => {
+      const field = inp.closest(".field") || inp.parentElement;
+      if (!field || inp.dataset.eye === "1") return;
+      inp.dataset.eye = "1";
+
+      const wrap = S.el("div", { class: "pw-wrap" });
+      inp.parentNode.insertBefore(wrap, inp);
+      wrap.appendChild(inp);
+
+      const btn = S.el("button", {
+        class: "pw-eye",
+        type: "button",
+        "aria-label": "Show password",
+        "aria-controls": inp.id || "",
+      });
+      btn.innerHTML = S.icon("eye");
+      btn.addEventListener("click", () => {
+        const reveal = inp.type === "password";
+        inp.type = reveal ? "text" : "password";
+        btn.innerHTML = S.icon(reveal ? "eyeOff" : "eye");
+        btn.setAttribute("aria-label", reveal ? "Hide password" : "Show password");
+      });
+      wrap.appendChild(btn);
+    });
+  };
+
   /* ------------------------------------------------------------------ pwa */
+  /* A stale service worker is worse than no service worker: it pins an old
+     build to the phone and every later fix silently fails to arrive. Two
+     things stop that dead:
+       - updateViaCache:"none" forces the browser to re-download sw.js itself
+         instead of trusting whatever the HTTP cache holds;
+       - we ask for an update on every load and whenever the tab comes back,
+         so a deploy reaches an already-open page within one foregrounding.
+     A waiting worker is activated immediately and the page reloads once, so
+     the user never sees a half-updated shell. */
   S.registerSW = function () {
     if (!("serviceWorker" in navigator)) return;
     if (location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") return;
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
+
+    let reloading = false;
+    // Only reload when a *new* worker takes over an already-controlled page,
+    // i.e. an update. On a first-ever visit there is no controller yet, and
+    // clients.claim() would otherwise fire this and blank-reload the page the
+    // moment it finished loading.
+    if (navigator.serviceWorker.controller) {
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (reloading) return;
+        reloading = true;
+        location.reload();
+      });
+    }
+
+    function apply(reg) {
+      if (!reg) return;
+      if (reg.waiting) reg.waiting.postMessage({ type: "activate" });
+      reg.addEventListener("updatefound", () => {
+        const next = reg.installing;
+        if (!next) return;
+        next.addEventListener("statechange", () => {
+          if (next.state === "installed" && navigator.serviceWorker.controller) {
+            next.postMessage({ type: "activate" });
+          }
+        });
+      });
+    }
+
+    function check() {
+      navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" })
+        .then(apply)
+        .catch(() => {});
+    }
+
+    window.addEventListener("load", check);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") check();
     });
   };
 

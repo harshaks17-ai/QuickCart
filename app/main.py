@@ -75,14 +75,60 @@ app.add_middleware(
 async def security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    # SAMEORIGIN on top of CSP frame-ancestors as a belt for older browsers
     response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(self), geolocation=(), microphone=()")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "; ".join(
+            (
+                "default-src 'self'",
+                # Google identity iframe loads accounts.google.com/gsi/client;
+                # the Razorpay modal loads checkout.razorpay.com/v1/checkout.js
+                "script-src 'self' https://accounts.google.com https://checkout.razorpay.com",
+                "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+                "font-src 'self' data: https://fonts.gstatic.com",
+                "img-src 'self' data: blob: https:",
+                "media-src 'self' blob:",
+                "connect-src 'self' https://accounts.google.com https://api.razorpay.com https://lumberjack.razorpay.com",
+                "frame-src 'self' https://accounts.google.com https://api.razorpay.com https://checkout.razorpay.com",
+                "worker-src 'self' blob:",
+                "object-src 'none'",
+                "base-uri 'self'",
+                "form-action 'self'",
+                "frame-ancestors 'self'",
+            )
+        ),
+    )
     if settings.environment == "production":
         response.headers.setdefault(
             "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
         )
+    apply_static_cache_policy(request, response)
     return response
+
+
+# The browser must never decide on its own how long a front-end asset is good
+# for. Without an explicit Cache-Control, StaticFiles only sends Last-Modified
+# and the browser invents a heuristic freshness lifetime from it, which is how a
+# phone ends up pinned to a build that was deleted days ago.
+ASSET_SUFFIXES = (".js", ".css", ".svg", ".png", ".jpg", ".webp", ".woff2", ".webmanifest", ".ico")
+
+
+def apply_static_cache_policy(request: Request, response) -> None:
+    path = request.url.path
+    if path == "/sw.js":
+        # The service worker is the one file that must always be re-fetched, or
+        # an old worker keeps serving an old app forever.
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        return
+    if path.endswith(".html") or path == "/" or path.endswith(ASSET_SUFFIXES):
+        # Always revalidate, but let a 304 keep the payload off the wire.
+        response.headers.setdefault(
+            "Cache-Control", "no-cache, must-revalidate, max-age=0"
+        )
 
 
 app.include_router(api_router)
@@ -97,11 +143,44 @@ def favicon():
 
 
 if WEB_DIR.exists():
+    # uploaded store logos live outside the code bundle; they get their own
+    # mount so an operator can point assets at a volume later on
+    app.mount("/logos", StaticFiles(directory=str(settings.logos_dir)), name="logos")
+    # the brand logos shipped inside the web bundle get their own prefix, so
+    # /logos/uploads can never shadow them (or vice versa)
+    brand_logos = WEB_DIR / "logos"
+    if brand_logos.exists():
+        app.mount("/brand-logos", StaticFiles(directory=str(brand_logos)), name="brand-logos")
     app.mount("/", StaticFiles(directory=str(WEB_DIR), html=True), name="web")
 
 
 def create_all() -> None:
     Base.metadata.create_all(bind=engine)
+    _ensure_late_columns()
+
+
+def _ensure_late_columns() -> None:
+    """create_all never alters existing tables. Physical specs (weight,
+    manufactured date) were added after the first release, so an upgraded
+    deployment would 500 on every product read until the migration runs.
+    Add the columns idempotently instead of forcing a DB wipe."""
+    if not settings.is_sqlite:
+        return
+    from sqlalchemy import inspect, text
+
+    wanted = {
+        "products": [("weight_g", "INTEGER NOT NULL DEFAULT 0")],
+        "branch_products": [("manufactured_date", "DATETIME")],
+    }
+    inspector = inspect(engine)
+    with engine.begin() as conn:
+        for table, columns in wanted.items():
+            if not inspector.has_table(table):
+                continue
+            have = {c["name"] for c in inspector.get_columns(table)}
+            for name, ddl in columns:
+                if name not in have:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
 
 
 if __name__ == "__main__":  # pragma: no cover

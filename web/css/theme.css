@@ -257,6 +257,15 @@ img, svg { display: block; }
   box-shadow: 0 0 0 4px rgba(255, 90, 31, .13);
 }
 .input.err { border-color: var(--rose); box-shadow: 0 0 0 4px rgba(224, 62, 92, .12); }
+/* native colour pickers (supermarket creator): keep the input's frame, fill it
+   with the swatch instead of the browser's default 16px strip */
+.input[type="color"] {
+  padding: 6px;
+  height: 48px;
+  cursor: pointer;
+}
+.input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.input[type="color"]::-webkit-color-swatch { border: 0; border-radius: calc(var(--r-sm) - 7px); }
 select.input {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2355606F' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
@@ -266,6 +275,26 @@ select.input {
 }
 .hint { font-size: 12.5px; color: var(--ink-400); margin-top: 6px; line-height: 1.5; }
 .err-text { font-size: 13px; color: var(--rose); margin-top: 8px; font-weight: 500; }
+
+/* password show / hide eye */
+.pw-wrap { position: relative; display: block; }
+.pw-wrap .input { padding-right: 48px; }
+.pw-eye {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  width: 40px; height: 40px;
+  display: grid; place-items: center;
+  border: 0; background: none; border-radius: 10px;
+  color: var(--ink-400);
+  transition: color .2s, background .2s, transform .2s;
+}
+.pw-eye svg { width: 20px; height: 20px; }
+.pw-eye:hover { color: var(--ink-700); background: rgba(20, 24, 31, .05); }
+.pw-eye:active { transform: translateY(-50%) scale(.9); }
+
+/* dev-only tap-to-fill row, rendered only when the url carries ?dev=1 */
+.dev-fill { padding: 12px 14px; border-radius: var(--r-md); background: var(--paper-1, #F4F1EC); border: 1px dashed var(--line-strong); }
+.dev-fill .dev-title { display: block; font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-400); font-weight: 700; margin-bottom: 8px; }
+.dev-fill .row { flex-wrap: wrap; }
 
 /* --------------------------------------------------------------- badges */
 .badge {
@@ -301,6 +330,9 @@ select.input {
   letter-spacing: -.035em;
   color: var(--ink-900);
 }
+/* the top bar steps long supermarket names down instead of chopping them */
+#barTitle.bar-compact { font-size: 16px; }
+#barTitle.bar-tiny { font-size: 13px; }
 .brand-sub {
   font-size: 9.5px;
   letter-spacing: .3em;
@@ -403,12 +435,12 @@ select.input {
 @keyframes toastOut { to { opacity: 0; transform: translateY(12px) scale(.95); } }
 
 /* ------------------------------------------------------------- logo fx */
-@keyframes irisSpin { to { transform: rotate(360deg); } }
-@keyframes beamSweep {
-  0%, 100% { transform: translateY(-19px); opacity: 0; }
-  12% { opacity: 1; }
-  50% { transform: translateY(19px); opacity: 1; }
-  88% { opacity: 1; }
+/* QuickCart mark animation: scan beam sweeps inside the ring. */
+@keyframes sSweep {
+  0% { transform: translateY(-22px); opacity: 0; }
+  15% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateY(22px); opacity: 0; }
 }
 
 /* ------------------------------------------------------------- spinners */

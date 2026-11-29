@@ -113,6 +113,10 @@ def build_cart_response(db: Session, cart: Cart) -> CartOut:
                 brand=product.brand if product else "",
                 unit=ln.unit,
                 qty=ln.qty,
+                weight_g=product.weight_g if product else 0,
+                total_weight_g=(product.weight_g if product else 0) * ln.qty,
+                manufactured_date=bp.manufactured_date.date().isoformat() if bp and bp.manufactured_date else None,
+                expiry_date=bp.expiry_date.date().isoformat() if bp and bp.expiry_date else None,
                 unit_price_paise=ln.unit_price_paise,
                 mrp_paise=product.mrp_paise if product else 0,
                 gst_percent=ln.gst_percent,
@@ -129,6 +133,7 @@ def build_cart_response(db: Session, cart: Cart) -> CartOut:
             )
         )
 
+    total_weight_g = sum(l.weight_g * l.qty for l in lines)
     return CartOut(
         cart_id=cart.id,
         branch_id=cart.branch_id,
@@ -160,6 +165,7 @@ def build_cart_response(db: Session, cart: Cart) -> CartOut:
         gst_total_paise=totals.gst_total_paise,
         total_paise=totals.total_paise,
         saved_paise=totals.saved_paise,
+        total_weight_g=total_weight_g,
         updated_at=cart.updated_at,
     )
 
@@ -194,6 +200,9 @@ def scan_barcode(db: Session, branch: Branch, barcode: str, cart: Cart | None = 
         "hsn_code": product.hsn_code,
         "gst_percent": product.gst_percent,
         "mrp_paise": product.mrp_paise,
+        "weight_g": product.weight_g,
+        "manufactured_date": bp.manufactured_date.date().isoformat() if bp.manufactured_date else None,
+        "expiry_date": bp.expiry_date.date().isoformat() if bp.expiry_date else None,
         "price_paise": bp.price_paise,
         "stock_qty": bp.stock_qty,
         "in_cart_qty": in_cart,
@@ -212,6 +221,14 @@ def add_item(db: Session, cart: Cart, barcode: str, qty: int = 1) -> None:
     bp = get_branch_product(db, cart.branch_id, product.id)
     if bp is None:
         raise NotFound(f"{product.name} is not stocked here.", code="product_not_in_branch")
+
+    # a barcode that is already in the basket is never added a second time:
+    # scanning is a one-shot action, quantity changes use the +/- steppers
+    if any(i.product_id == product.id for i in cart.items):
+        raise Conflict(
+            f"{product.name} is already in your basket.",
+            code="already_in_cart",
+        )
 
     item = next((i for i in cart.items if i.product_id == product.id), None)
     new_qty = (item.qty if item else 0) + qty

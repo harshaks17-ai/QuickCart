@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import EmailStr, Field, field_validator
+from pydantic import Field, field_validator
 
 from app.schemas.common import (
     CamelBase,
+    EMAIL_RE,
     NAME_RE,
     ORMBase,
     validate_password_strength,
@@ -16,8 +17,19 @@ from app.schemas.common import (
 class SignupRequest(CamelBase):
     full_name: str = Field(min_length=2, max_length=80)
     phone: str = Field(min_length=10, max_length=15)
-    email: EmailStr | None = None
+    # the same regex every other email field in the app uses (admin creator,
+    # staff creation) — EmailStr rejects reserved test domains users choose
+    email: str | None = Field(default=None, max_length=255)
     password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v: str | None) -> str | None:
+        if not v or not v.strip():
+            return None
+        if not EMAIL_RE.match(v.strip()):
+            raise ValueError("Enter a valid email address.")
+        return v.strip().lower()
 
     @field_validator("full_name")
     @classmethod

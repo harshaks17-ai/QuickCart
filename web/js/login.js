@@ -28,15 +28,36 @@
     }
   }
 
+  /* Each role has its own home. Sending a store or admin account to the customer
+     app looked like a failed login: that app rejects them and shows the sign-in
+     screen again. */
+  const HOME = {
+    store: "/staff.html",
+    admin: "/admin.html",
+    gate: "/exit.html",
+    cashier: "/cash.html",
+    customer: "/",
+  };
+
+  function homeFor(user) {
+    const role = (user && user.role) || "customer";
+    return HOME[role] || HOME.customer;
+  }
+
   function done(tokens) {
     session.save(tokens);
     toast("Signed in", "ok");
-    location.href = "/";
+    // replace, not assign: leaving a sign-in page in the history stack means the
+    // phone's back button walks out of the console and into the customer app
+    location.replace(homeFor(tokens.user));
   }
 
-  function guard() {
-    if (session.access && session.user && session.user.role === "customer") location.href = "/";
-  }
+  /* The shared sign-in pages deliberately do NOT bounce an already-signed-in
+     user away. Sending them to their old home made switching role impossible:
+     a customer session opened /login-password.html and was immediately thrown
+     back to the customer app, so a staff or admin password could never be
+     typed. Signing in simply replaces the session and routes by the new role. */
+  function guard() { /* intentionally a no-op */ }
 
   /* --------------------------------------------------------------- shared */
   async function loadMethods() {
@@ -161,7 +182,30 @@
       busy(btn, true);
       try {
         done(await post("/api/auth/login", { identifier: identifier, password: password }));
-      } catch (ex) { err(errBox, ex.message); } finally { busy(btn, false); }
+      } catch (ex) {
+        err(errBox, (ex.status === 401 || ex.code === "bad_credentials")
+          ? "Wrong mobile or password. Check both — and note the password is case-sensitive."
+          : ex.message);
+      } finally { busy(btn, false); }
+    });
+  }
+
+  /* ?dev=1 on the url reveals one-tap test-account pills so a helper never has
+     to type the demo password on a phone keyboard (it is case-sensitive). */
+  function wireDevFill() {
+    if ((location.search || "").indexOf("dev=1") < 0) return;
+    const host = $("#devFill");
+    if (!host) return;
+    host.classList.remove("hidden");
+    host.querySelectorAll("[data-fill]").forEach((p) => {
+      p.addEventListener("click", () => {
+        const id = $("#pwId");
+        const pw = $("#pwPw");
+        if (!id || !pw) return;
+        id.value = p.dataset.fill;
+        pw.value = "scan2go123";
+        $("#pwGo").click();
+      });
     });
   }
 
@@ -212,6 +256,8 @@
     wireOtp();
     wirePassword();
     wireSignup();
+    wireDevFill();
+    S.wirePasswordToggles();
     loadMethods();
 
     const back = $("#btnBack");

@@ -1,21 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
   <defs>
-    <clipPath id="plate"><rect x="0" y="0" width="64" height="64" rx="14"/></clipPath>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF8A4C"/>
+      <stop offset="1" stop-color="#FF4D0F"/>
+    </linearGradient>
+    <clipPath id="clip"><circle cx="58" cy="56" r="23"/></clipPath>
   </defs>
-  <g clip-path="url(#plate)">
-    <rect width="64" height="64" fill="#14181F"/>
-    <circle cx="32" cy="32" r="19" fill="none" stroke="#FF5A1F" stroke-width="3.4" stroke-linecap="round"
-            stroke-dasharray="17.7 41.3" transform="rotate(20 32 32)"/>
-    <circle cx="32" cy="32" r="19" fill="none" stroke="#0E8F8F" stroke-width="3.4" stroke-linecap="round"
-            stroke-dasharray="17.7 41.3" transform="rotate(140 32 32)"/>
-    <circle cx="32" cy="32" r="19" fill="none" stroke="#FF9A6B" stroke-width="3.4" stroke-linecap="round"
-            stroke-dasharray="17.7 41.3" transform="rotate(250 32 32)"/>
-    <circle cx="32" cy="32" r="11.8" fill="none" stroke="#ffffff" stroke-width="2.6"/>
-    <circle cx="32" cy="32" r="5.7" fill="#FF5A1F"/>
-    <g stroke="#ffffff" stroke-width="1.5" stroke-linecap="round">
-      <path d="M29.2 28.8v6.4"/><path d="M31.6 28.8v6.4"/><path d="M34 28.8v6.4"/>
-    </g>
-    <rect x="8" y="30.6" width="48" height="2.8" rx="1.4" fill="#ffffff"/>
-    <rect x="8" y="29.2" width="48" height="5.6" rx="2.8" fill="#FF5A1F" opacity=".28"/>
+  <rect width="120" height="120" rx="30" fill="url(#bg)"/>
+  <circle cx="58" cy="56" r="28" fill="none" stroke="#FFFFFF" stroke-width="10"/>
+  <g fill="#FFFFFF">
+    <rect x="42" y="40" width="3" height="32"/>
+    <rect x="48" y="40" width="1.5" height="32"/>
+    <rect x="52" y="40" width="4" height="32"/>
+    <rect x="59" y="40" width="2" height="32"/>
+    <rect x="64" y="40" width="1.5" height="32"/>
+    <rect x="68" y="40" width="3.5" height="32"/>
   </g>
+  <g clip-path="url(#clip)">
+    <path d="M36 56 H80" stroke="#2DD4BF" stroke-width="2.5" stroke-linecap="round"/>
+  </g>
+  <path d="M76 74 L96 94" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round"/>
 </svg>
