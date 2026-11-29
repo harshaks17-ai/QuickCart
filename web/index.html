@@ -38,10 +38,10 @@
   <!-- ========================================================= topbar -->
   <header class="topbar" id="topbar" hidden>
     <div class="wrap row gap-10 grow">
-      <button class="icon-btn" id="btnHome" title="Change location" aria-label="Change location"></button>
+      <button class="icon-btn" id="btnBackTop" title="Go back" aria-label="Go back"></button>
       <div class="brand grow" style="min-width:0">
-        <span class="brand-name truncate" id="barBrand">-</span>
-        <span class="brand-sub truncate" id="barBranch">-</span>
+        <span class="brand-name truncate" id="barTitle">QuickCart</span>
+        <span class="brand-sub truncate" id="barSub">-</span>
       </div>
       <button class="icon-btn" id="btnOrders" title="My orders" aria-label="My orders"></button>
       <button class="avatar-btn" id="btnProfile" title="Profile" aria-label="Profile"></button>
@@ -143,9 +143,12 @@
   <!-- ========================================================= cities -->
   <main class="view" id="view-cities">
     <div class="wrap stack gap-18 page-pad">
-      <div class="enter">
-        <h2 class="title-lg mt-8">Which city are you in?</h2>
-        <p class="text-dim text-sm mt-8">We will show every QuickCart store near you.</p>
+      <div class="row gap-12 enter">
+        <button class="icon-btn is-dup-back" id="ciBack" type="button" aria-label="Go back"></button>
+        <div class="stack grow" style="min-width:0">
+          <h2 class="title-lg">Which city are you in?</h2>
+          <p class="text-dim text-sm">We will show every QuickCart store near you.</p>
+        </div>
       </div>
 
       <div class="search-row enter-2">
@@ -163,7 +166,7 @@
   <main class="view" id="view-stores">
     <div class="wrap stack gap-18 page-pad">
       <div class="row gap-12 enter">
-        <button class="icon-btn" id="stBack" type="button" aria-label="Back"></button>
+        <button class="icon-btn is-dup-back" id="stBack" type="button" aria-label="Back"></button>
         <div class="stack grow" style="min-width:0">
           <h2 class="title-md truncate" id="stTitle">Stores in your city</h2>
         </div>
@@ -174,7 +177,7 @@
         <span class="s-ic" id="storeSearchIcon"></span>
         <input class="search-input" id="storeSearch" placeholder="Search stores here" autocomplete="off" />
       </div>
-      <div id="storeList" class="stack gap-12"></div>
+      <div id="storeList" class="store-list"></div>
     </div>
   </main>
 
@@ -182,7 +185,7 @@
   <main class="view" id="view-branches">
     <div class="wrap stack gap-18 page-pad">
       <div class="row gap-12 enter">
-        <button class="icon-btn" id="brBack" type="button" aria-label="Back"></button>
+        <button class="icon-btn is-dup-back" id="brBack" type="button" aria-label="Back"></button>
         <div class="store-hero card card-pad" id="brHero"></div>
       </div>
       <p class="text-dim text-sm enter-2">Pick the location you are standing in.</p>
@@ -252,7 +255,7 @@
   <main class="view" id="view-checkout">
     <div class="wrap-tight stack gap-16 page-pad">
       <div class="row gap-12 enter">
-        <button class="icon-btn" id="coBack" type="button" aria-label="Back"></button>
+        <button class="icon-btn is-dup-back" id="coBack" type="button" aria-label="Back"></button>
         <div class="stack grow" style="min-width:0"><h2 class="title-md">Review and pay</h2>
         </div>
       </div>
@@ -364,7 +367,7 @@
   <main class="view" id="view-orders">
     <div class="wrap stack gap-16 page-pad">
       <div class="row gap-12 enter">
-        <button class="icon-btn" id="orBack" type="button" aria-label="Back"></button>
+        <button class="icon-btn is-dup-back" id="orBack" type="button" aria-label="Back"></button>
         <div class="stack"><span class="label">History</span><h2 class="title-md">My orders</h2></div>
       </div>
       <div id="ordersList" class="stack gap-12"></div>
@@ -375,7 +378,7 @@
   <main class="view" id="view-profile">
     <div class="wrap-tight stack gap-16 page-pad">
       <div class="row gap-12 enter">
-        <button class="icon-btn" id="pfBack" type="button" aria-label="Back"></button>
+        <button class="icon-btn is-dup-back" id="pfBack" type="button" aria-label="Back"></button>
         <div class="stack"><span class="label">Account</span><h2 class="title-md">My profile</h2></div>
       </div>
 

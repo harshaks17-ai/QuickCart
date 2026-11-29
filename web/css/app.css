@@ -19,15 +19,16 @@
   z-index: 1000;
   display: grid;
   place-items: center;
+  overflow: hidden;
   background:
     radial-gradient(1000px 620px at 22% 8%, #FFF3EC 0%, transparent 62%),
     radial-gradient(900px 560px at 84% 12%, #E4F6F4 0%, transparent 62%),
     linear-gradient(180deg, #FDFCFA, #F1EDE6);
   transition: opacity .5s var(--ease-in-out), transform .6s var(--ease-in-out), visibility .5s;
 }
-.splash.done { opacity: 0; visibility: hidden; transform: scale(1.04); pointer-events: none; }
+.splash.done { opacity: 0; visibility: hidden; pointer-events: none; }
 
-.splash-inner { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 20px; }
+.splash-inner { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 20px; max-width: 100%; min-width: 0; }
 
 .splash-mark { animation: markIn 1s var(--ease-spring) both; }
 @keyframes markIn {
@@ -253,20 +254,32 @@
   display: grid; place-items: center;
   border-radius: 16px;
   overflow: hidden;
+  background: var(--bc);
   box-shadow: 0 8px 18px -8px var(--bc), inset 0 1px 0 rgba(255, 255, 255, .3);
   transition: transform .4s var(--ease-spring), box-shadow .4s;
 }
-.brand-tile svg { width: 100%; height: 100%; }
+.brand-tile svg { width: 100%; height: 100%; display: block; }
+
+/* a real logo replaces the whole tile on a clean white plate */
+.brand-tile.has-logo { background: #fff; border: 1px solid var(--line); }
+.brand-tile.has-logo svg { display: none; }
 .brand-tile .tile-logo {
-  position: absolute; inset: 8px;
-  width: auto; height: auto; max-width: calc(100% - 16px); max-height: calc(100% - 16px);
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
   object-fit: contain;
-  background: #fff;
-  border-radius: 9px;
-  padding: 3px;
+  object-position: center;
+  padding: 11%;
+  background: transparent;
+  border-radius: 0;
 }
-.store-logo.brand-tile { width: 58px; height: 58px; }
+.store-logo.brand-tile { width: 58px; height: 58px; border-radius: 16px; }
 .store-hero-logo.brand-tile { width: 54px; height: 54px; }
+.store-card .sc-logo.store-logo.brand-tile { width: 66px; height: 66px; border-radius: 19px; }
+.store-card .sc-logo .tile-logo { padding: 13%; }
 .store-row:hover .brand-tile { transform: translateY(-3px) rotate(-4deg) scale(1.04); }
 
 /* --------------------------------------------------------------- stars */
@@ -419,9 +432,9 @@
 }
 .br-pin svg { width: 19px; height: 19px; }
 .branch-info { flex: 1; min-width: 0; }
-.branch-name { font-family: var(--font-display); font-weight: 600; font-size: 15px; }
-.branch-addr { font-size: 12.5px; color: var(--ink-400); margin-top: 3px; line-height: 1.45; }
-.branch-side { display: grid; gap: 5px; justify-items: end; flex: none; }
+.branch-name { display: block; font-family: var(--font-display); font-weight: 600; font-size: 15px; line-height: 1.3; }
+.branch-addr { display: block; font-size: 12.5px; color: var(--ink-400); margin-top: 3px; line-height: 1.45; }
+.branch-side { display: flex; flex-direction: column; align-items: flex-end; gap: 7px; flex: none; }
 .branch-arrow { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--paper-2); color: var(--ink-500); }
 .branch-arrow svg { width: 15px; height: 15px; }
 .branch-row:hover .branch-arrow { background: var(--brand); color: #fff; }
@@ -429,6 +442,8 @@
 /* ----------------------------------------------------------------- scan */
 .scan-view { display: none; }
 .scan-view.active { display: flex; flex-direction: column; height: 100dvh; }
+.scan-view, .scanner-half, .cart-half { max-width: 100%; overflow-x: hidden; }
+body { overflow-x: hidden; }
 
 .half { position: relative; overflow: hidden; }
 .scanner-half {
@@ -436,6 +451,11 @@
   height: 50%;
   display: grid;
   grid-template-rows: 1fr auto;
+  /* the single column must equal the pane; an implicit auto column would size
+     to max-content and push the camera off the right edge of the screen */
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  overflow: hidden;
   background: linear-gradient(180deg, #10151C, #06090D);
   perspective: 1100px;
   perspective-origin: 50% 30%;
@@ -451,13 +471,23 @@
   z-index: 2;
 }
 
+/* Compact, left-aligned camera: on a phone the pane reads better with the
+   viewfinder hugging the left edge, centred vertically in its half. */
 .scan-frame {
   position: relative;
-  width: min(420px, calc(100% - 28px));
+  width: min(300px, calc(100% - 40px), calc(100vw - 40px));
+  min-width: 0;
+  max-width: 100%;
   aspect-ratio: 4 / 3;
   max-height: 100%;
-  margin: 10px auto 0;
+  justify-self: start;
+  align-self: center;
+  margin: 0 0 0 16px;
   transform-style: preserve-3d;
+}
+
+@media (min-width: 900px) {
+  .scan-frame { width: min(380px, calc(100% - 48px)); margin: 0 0 0 24px; }
 }
 .scan-window {
   position: absolute; inset: 0;
@@ -570,14 +600,13 @@
   position: absolute; z-index: 6; left: 50%; bottom: 9%;
   transform: translateX(-50%);
   display: flex; align-items: center; gap: 8px;
-  padding: 8px 14px; border-radius: var(--r-pill);
+  padding: 8px 14px; border-radius: 15px;
   background: rgba(6, 9, 13, .74);
   border: 1px solid rgba(255, 255, 255, .18);
   backdrop-filter: blur(10px);
   font-size: 12px; color: #fff; font-weight: 500;
-  white-space: nowrap;
-  max-width: 88%;
-  overflow: hidden; text-overflow: ellipsis;
+  line-height: 1.35; text-align: center; text-wrap: balance;
+  max-width: 86%;
 }
 .scan-status .dot { width: 7px; height: 7px; border-radius: 50%; background: #14B0A8; box-shadow: 0 0 0 0 rgba(20, 176, 168, .7); animation: ringPulse 1.8s infinite; flex: none; }
 .scan-status.hit .dot { background: #34D399; }
@@ -853,3 +882,136 @@
   .cart-foot { flex-direction: column; align-items: stretch; gap: 8px; }
   .totals-mini { min-width: 0; }
 }
+/* ---------------------------------------------------------- store cards */
+.store-list { display: grid; gap: 14px; grid-template-columns: 1fr; }
+@media (min-width: 900px) { .store-list { grid-template-columns: 1fr 1fr; } }
+
+.store-card {
+  position: relative;
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 16px;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: linear-gradient(158deg, #fff 0%, #fff 62%, color-mix(in srgb, var(--bc) 8%, #fff) 100%);
+  box-shadow: 0 1px 2px rgba(20, 24, 31, .04), 0 14px 34px -22px rgba(20, 24, 31, .28);
+  overflow: hidden;
+  isolation: isolate;
+}
+.store-card:hover { border-color: color-mix(in srgb, var(--bc) 42%, var(--line)); }
+.store-card:active { transform: translateY(0) scale(.995); }
+
+/* soft brand wash behind the card */
+.store-card::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: -58%;
+  right: -26%;
+  width: 78%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--bc) 26%, transparent), transparent 68%);
+  opacity: .85;
+}
+.store-card::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 0; right: 0; top: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--bc), color-mix(in srgb, var(--bc) 12%, transparent) 78%);
+}
+
+.sc-sheen {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 38%, rgba(255, 255, 255, .55) 50%, transparent 62%);
+  opacity: 0;
+  transition: opacity .45s var(--ease);
+}
+.store-card:hover .sc-sheen { opacity: 1; }
+
+.sc-head { display: flex; align-items: center; gap: 14px; }
+.sc-logo.store-logo { width: 66px; height: 66px; border-radius: 19px; }
+
+/* icon sizing, but never the brand artwork (the tile sizes that itself) */
+.sc-chev svg, .sc-cta svg { width: 18px; height: 18px; flex: none; }
+.sc-chev svg { width: 17px; height: 17px; }
+
+.sc-chev {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px; height: 34px;
+  border-radius: 12px;
+  color: var(--bc);
+  background: color-mix(in srgb, var(--bc) 11%, transparent);
+  border: 1px solid color-mix(in srgb, var(--bc) 20%, transparent);
+  transition: transform .4s var(--ease-spring);
+}
+.store-card:hover .sc-chev { transform: translateX(3px); }
+
+.sc-tags { display: flex; flex-wrap: wrap; gap: 7px; margin: 14px 0 0; }
+.sc-tag {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .01em;
+  color: var(--ink-600);
+  background: rgba(20, 24, 31, .045);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+.sc-tag.is-strong {
+  color: #fff;
+  background: var(--bc);
+  border-color: transparent;
+  box-shadow: 0 6px 14px -8px var(--bc);
+}
+.sc-tag.is-live { color: #0F7A45; background: rgba(22, 163, 92, .1); border-color: rgba(22, 163, 92, .22); }
+
+.sc-branches { display: block; margin: 13px 0 0; }
+.sc-br-label {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--ink-400);
+  margin-bottom: 7px;
+}
+.sc-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.sc-pill {
+  font-size: 12px;
+  color: var(--ink-700);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 4px 9px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sc-pill.is-more { color: var(--ink-400); background: rgba(20, 24, 31, .04); }
+
+.sc-cta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--bc);
+}
+.sc-cta svg { width: 15px; height: 15px; transition: transform .4s var(--ease-spring); }
+.store-card:hover .sc-cta svg { transform: translateX(3px); }
+
+/* the top bar already carries the back arrow on every screen */
+.is-dup-back { display: none !important; }

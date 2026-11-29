@@ -45,7 +45,13 @@
         if (k === "class") node.className = v;
         else if (k === "html") node.innerHTML = v;
         else if (k === "text") node.textContent = v;
-        else if (k === "style" && typeof v === "object") Object.assign(node.style, v);
+        else if (k === "style" && typeof v === "object") {
+          Object.keys(v).forEach((prop) => {
+            // custom properties need setProperty; Object.assign drops them
+            if (prop.slice(0, 2) === "--") node.style.setProperty(prop, v[prop]);
+            else node.style[prop] = v[prop];
+          });
+        }
         else if (k.slice(0, 2) === "on" && typeof v === "function") node.addEventListener(k.slice(2), v);
         else if (k === "dataset") Object.assign(node.dataset, v);
         else node.setAttribute(k, v === true ? "" : v);
@@ -220,9 +226,21 @@
     const mark = (store && store.logo_text) || String((store && store.name) || "?").slice(0, 2).toUpperCase();
     const logo = (store && store.logo_url) || "";
     const body = EMBLEMS[(store && store.emblem) || "lens"] || EMBLEMS.lens;
+    /* brand-tile always comes along: it carries the plate, the gradient and the
+       artwork sizing. cls only adds size/shape variants on top of it. */
+    const tile = cls ? "brand-tile " + cls : "brand-tile";
+
+    if (logo) {
+      return (
+        '<span class="' + tile + ' has-logo">' +
+        '<img class="tile-logo" src="' + logo + '" alt="' +
+        String((store && store.name) || "").replace(/[<>&"]/g, "") + '" loading="lazy" />' +
+        "</span>"
+      );
+    }
 
     return (
-      '<span class="' + (cls || "brand-tile") + '" style="--bc:' + accent + ';--bi:' + deep + '">' +
+      '<span class="' + tile + '" style="--bc:' + accent + ';--bi:' + deep + '">' +
       '<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
       '<defs>' +
       '<linearGradient id="' + id + '" x1="0" y1="0" x2="1" y2="1">' +
@@ -232,13 +250,11 @@
       '</linearGradient></defs>' +
       '<rect width="64" height="64" rx="18" fill="url(#' + id + ')"/>' +
       '<rect width="64" height="64" rx="18" fill="url(#' + id + 'g)"/>' +
-      /* soft brand mark behind the monogram */
       '<g transform="translate(32 26) scale(0.72) translate(-24 -24)" fill="none" stroke="#fff" ' +
       'stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity=".5">' + body + "</g>" +
       '<text x="32" y="50" text-anchor="middle" font-family="Space Grotesk, Segoe UI, sans-serif" ' +
       'font-size="24" font-weight="700" fill="#fff" letter-spacing="0.5">' + mark + "</text>" +
       "</svg>" +
-      (logo ? '<img class="tile-logo" src="' + logo + '" alt="" loading="lazy" />' : "") +
       "</span>"
     );
   };
