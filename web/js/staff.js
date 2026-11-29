@@ -243,21 +243,38 @@
   async function doRestock() {
     const err = $("#rsErr");
     err.classList.add("hidden");
+    const barcode = $("#rsBarcode").value.trim();
+    const quantity = Number($("#rsQty").value || 0);
+    const pricePaise = $("#rsPrice").value ? Number($("#rsPrice").value) : null;
     const payload = {
-      barcode: $("#rsBarcode").value.trim(),
-      quantity: Number($("#rsQty").value || 0),
-      price_paise: $("#rsPrice").value ? Number($("#rsPrice").value) : null,
+      barcode: barcode,
+      quantity: quantity,
+      price_paise: pricePaise,
       batch_no: $("#rsBatch").value.trim() || null,
       expiry_date: $("#rsExpiry").value || null,
       note: $("#rsNote").value.trim() || null,
     };
-    if (!payload.barcode || payload.quantity < 1) {
+    if (!barcode || payload.quantity < 1) {
       err.textContent = "Enter a barcode and a quantity of at least 1.";
       err.classList.remove("hidden");
       return;
     }
     try {
-      const res = await post("/api/staff/inventory/restock", payload);
+      let res;
+      try {
+        res = await post("/api/staff/inventory/restock", payload);
+      } catch (e2) {
+        // A pallet arrives with a barcode the catalogue has never seen. Rather
+        // than dead-ending, ask for the item details and create it here, so
+        // stock staff can list what they are holding.
+        if (e2 && e2.code === "barcode_unknown") {
+          const ok = await askNewProduct(barcode, quantity, pricePaise);
+          if (!ok) { await loadInventory(); return; }
+          res = await post("/api/staff/products", ok);
+        } else {
+          throw e2;
+        }
+      }
       toast(res.message, "ok");
       $("#rsQty").value = 1;
       await loadInventory();
@@ -266,6 +283,36 @@
       err.textContent = e.message;
       err.classList.remove("hidden");
     }
+  }
+
+  /* Barcode is not in the catalogue: collect just enough to list the item. */
+  function askNewProduct(barcode, quantity, pricePaise) {
+    return new Promise((resolve) => {
+      const name = prompt(
+        "Barcode " + barcode + " is not in the catalogue.\n\n" +
+        "Product name:", ""
+      );
+      if (!name || !name.trim()) { resolve(null); return; }
+      const brand = prompt("Brand (optional):", "") || "";
+      const category = prompt("Category (optional):", "General") || "General";
+      const gstRaw = prompt("GST percent (0 / 5 / 12 / 18 / 28):", "5");
+      const mrpRaw = prompt(
+        "MRP in rupees" + (pricePaise ? " (sell price Rs." + (pricePaise / 100).toFixed(2) + ")" : "") + ":",
+        pricePaise ? (pricePaise / 100).toFixed(2) : "0"
+      );
+      const gst = Number(gstRaw);
+      const mrp = Number((mrpRaw || "0").replace(/[^\d.]/g, ""));
+      resolve({
+        barcode: barcode,
+        name: name.trim(),
+        brand: brand.trim(),
+        category: category.trim() || "General",
+        gst_percent: Number.isFinite(gst) ? gst : 5,
+        mrp_paise: Number.isFinite(mrp) ? Math.round(mrp * 100) : 0,
+        stock_qty: quantity,
+        price_paise: pricePaise,
+      });
+    });
   }
 
   async function loadMovements() {
@@ -295,8 +342,29 @@
     if (state.camOn || !("Html5Qrcode" in window)) return;
     try {
       state.scanner = new Html5Qrcode("qrMount", { verbose: false });
-      await state.scanner.start({ facingMode: "environment" },
-        { fps: 10, qrbox: { width: 240, height: 240 }, aspectRatio: 1 }, onQr, () => {});
+      // Try the rear camera, then loosen the constraint. `exact: "environment"`
+      // throws OverconstrainedError on desktops, leaving the camera dead.
+      const attempts = [
+        { facingMode: { exact: "environment" } },
+        { facingMode: { ideal: "environment" } },
+        { facingMode: "environment" },
+        true,
+      ];
+      let started = false, lastErr = null;
+      for (const constraints of attempts) {
+        try {
+          await state.scanner.start(constraints,
+            { fps: 10, qrbox: { width: 240, height: 240 }, aspectRatio: 1 }, onQr, () => {});
+          started = true;
+          break;
+        } catch (err) {
+          lastErr = err;
+          const nm = String((err && (err.name || err.message)) || "");
+          if (/NotAllowed|Permission|Security/i.test(nm)) break;
+          try { state.scanner.clear(); } catch (e) { /* ignore */ }
+        }
+      }
+      if (!started) throw lastErr || new Error("No camera available");
       state.camOn = true;
       $("#btnQrCam").innerHTML = icon("camera") + "<span>Stop camera</span>";
     } catch (e) {
