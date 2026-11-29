@@ -22,6 +22,9 @@ if not exist ".env" (
 echo [3/4] Applying migrations and seed data...
 .venv\Scripts\python.exe -m alembic upgrade head || goto :fail
 .venv\Scripts\python.exe -m app.seed || goto :fail
+REM the shipped seed leaves the catalogue empty on purpose, so fill it here or
+REM scanning finds nothing
+.venv\Scripts\python.exe -m scripts.load_catalogue --apply || goto :fail
 
 echo [4/4] Starting Scan2Go on http://localhost:8000
 echo       customer app  : http://localhost:8000/

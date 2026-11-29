@@ -225,11 +225,18 @@ def local_logo(code: str) -> str | None:
     return None
 
 
-def seed(db: Session) -> None:
+def seed(db: Session, with_products: bool = False) -> None:
+    """Create the store network, staff logins and offers.
+
+    The product catalogue is NOT seeded by default: this project is a barcode
+    scanning shell and the real catalogue arrives from a supplier feed. Tests
+    that cover the scan and payment flow pass with_products=True so they still
+    have barcodes to work with.
+    """
     if db.execute(select(func.count(Store.id))).scalar_one() > 0:
         return
 
-    catalogue_products: dict[tuple[str, str], Product] = {}
+    SEED_PRODUCTS = with_products  # keep the shipped catalogue empty
 
     for brand_index, (name, code, mark, tagline, accent, ink, emblem, factor) in enumerate(SUPERMARKETS, start=1):
         store = Store(
@@ -249,6 +256,11 @@ def seed(db: Session) -> None:
             branches.append(branch)
         db.flush()
 
+        if not SEED_PRODUCTS:
+            log.info("seeded %s: %d locations, no products (catalogue left empty)", name, len(branches))
+            continue
+
+        catalogue_products: dict[tuple[str, str], Product] = {}
         slice_start = (brand_index * 5) % len(CATALOGUE)
         picks = [CATALOGUE[(slice_start + i) % len(CATALOGUE)] for i in range(23)]
 
@@ -284,7 +296,8 @@ def seed(db: Session) -> None:
         _seed_offers(db, branches, code, catalogue_products)
         log.info("seeded %s: %d locations, %d products", name, len(branches), len(priced))
 
-    _seed_branch_locked(db)
+    if SEED_PRODUCTS:
+        _seed_branch_locked(db)
     _seed_staff(db)
     db.commit()
     log.info("seed complete: %d brands", len(SUPERMARKETS))
