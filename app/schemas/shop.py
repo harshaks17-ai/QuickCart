@@ -192,6 +192,25 @@ class CatalogItemOut(CamelBase):
 ProductSearchOut.model_rebuild()
 
 
+class StaffProductCreate(CamelBase):
+    """What a store member types in when a new item arrives on the shelf."""
+
+    barcode: str = Field(min_length=8, max_length=32, pattern=r"^[0-9A-Za-z\-]+$")
+    name: str = Field(min_length=2, max_length=180)
+    brand: str = Field(default="", max_length=80)
+    category: str = Field(default="General", max_length=80)
+    hsn_code: str = Field(default="", max_length=12)
+    gst_percent: int = Field(default=5, ge=0, le=28)
+    unit: str = Field(default="pc", max_length=16)
+    mrp_paise: int = Field(default=0, ge=0, le=10_000_000)
+    image_hue: int = Field(default=20, ge=0, le=360)
+    # stocking is part of the same job: you do not add a product you cannot sell
+    stock_qty: int = Field(default=0, ge=0, le=100000)
+    price_paise: int | None = Field(default=None, ge=0, le=10_000_000)
+    batch_no: str | None = Field(default=None, max_length=40)
+    note: str | None = Field(default=None, max_length=200)
+
+
 class RestockRequest(CamelBase):
     barcode: str = Field(min_length=6, max_length=32)
     quantity: int = Field(ge=1, le=100000)

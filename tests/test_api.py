@@ -445,8 +445,70 @@ def test_role_isolation(client, customer, staff):
     assert client.get("/api/admin/overview", headers=customer).status_code == 403
     assert client.get("/api/admin/users", headers=staff).status_code == 403
     assert client.get("/api/staff/inventory", headers=customer).status_code == 403
+    good = {"barcode": "9988776655443", "name": "Role Probe", "mrp_paise": 100, "stock_qty": 1}
+    assert client.post("/api/staff/products", json=good, headers=customer).status_code == 403
+    assert client.post("/api/admin/products", json=good, headers=staff).status_code == 403
     assert client.get("/api/cart").status_code == 401
     assert client.post("/api/auth/login", json={"identifier": "a@b.c", "password": "x"}).status_code in (401, 422)
+
+
+def test_staff_can_add_product_to_own_store(client, staff, customer, branch):
+    """Stock staff list what lands on the shelf - not just the admin."""
+    code = "9" + str(int(uuid.uuid4().int) % 10**11).zfill(11)
+    payload = {
+        "barcode": code, "name": "Shelf New Item", "brand": "LocalBrand",
+        "category": "Snacks", "gst_percent": 12, "unit": "pc",
+        "mrp_paise": 4500, "stock_qty": 30, "price_paise": 4250,
+    }
+    res = client.post("/api/staff/products", json=payload, headers=staff)
+    assert res.status_code == 201, res.text
+    made = res.json()
+    assert made["created"] is True
+    assert made["stock_qty"] == 30
+
+    # the new barcode is immediately scannable by a customer at that branch
+    client.post("/api/cart/select-branch", json={"branch_id": branch["id"]}, headers=customer)
+    scan = client.post("/api/cart/scan", json={"barcode": code}, headers=customer)
+    assert scan.status_code == 200, scan.text
+    assert scan.json()["name"] == "Shelf New Item"
+
+
+def test_staff_add_is_idempotent_and_scoped(client, staff, branch):
+    code = "8" + str(int(uuid.uuid4().int) % 10**11).zfill(11)
+    first = client.post("/api/staff/products", json={
+        "barcode": code, "name": "Repeat Item", "gst_percent": 5,
+        "mrp_paise": 1000, "stock_qty": 5,
+    }, headers=staff)
+    assert first.status_code == 201
+    second = client.post("/api/staff/products", json={
+        "barcode": code, "name": "Repeat Item", "gst_percent": 5,
+        "mrp_paise": 1000, "stock_qty": 3,
+    }, headers=staff)
+    assert second.status_code == 201
+    body = second.json()
+    assert body["created"] is False          # not duplicated
+    assert body["stock_qty"] == 8            # stock added on top
+
+
+def test_staff_cannot_take_another_store_barcode(client, staff, admin):
+    """A barcode owned by a different supermarket must not be hijacked."""
+    other = client.post("/api/admin/stores", json={
+        "name": "Rival Mart", "code": "RM", "tagline": "Rivals",
+    }, headers=admin)
+    assert other.status_code == 201, other.text
+    store_id = other.json()["id"]
+
+    made = client.post("/api/admin/products", json={
+        "supermarket_id": store_id, "barcode": "7771234567890",
+        "name": "Rival Item", "gst_percent": 5, "mrp_paise": 1000,
+    }, headers=admin)
+    assert made.status_code == 201, made.text
+
+    steal = client.post("/api/staff/products", json={
+        "barcode": "7771234567890", "name": "Stolen", "stock_qty": 5,
+    }, headers=staff)
+    assert steal.status_code == 409
+    assert steal.json()["error"]["code"] == "barcode_other_store"
 
 
 def test_other_customer_cannot_read_bill(client, customer):

@@ -22,6 +22,7 @@ from app.schemas.shop import (
     InventoryRow,
     RestockRequest,
     SalesReport,
+    StaffProductCreate,
     TopSeller,
 )
 from app.services import checkout as checkout_service
@@ -168,6 +169,103 @@ def restock(payload: RestockRequest, db: DbSession, user: CurrentUser):
     }
 
 
+@router.post("/products", status_code=201)
+def create_product(payload: StaffProductCreate, db: DbSession, user: CurrentUser):
+    """Add a product to this store's catalogue and stock it at this branch.
+
+    Store staff do this in the real world: a pallet arrives, the barcode is not
+    in the catalogue yet. The product is created against the staff member's own
+    supermarket - never another store's - and stocked immediately, so it is
+    scannable in the same action. Admin keeps the cross-store endpoints.
+    """
+    store_staff(user)
+    branch = _branch(user, db)
+
+    existing = db.scalars(select(Product).where(Product.barcode == payload.barcode)).first()
+    if existing is not None:
+        if existing.supermarket_id != branch.store_id:
+            # belongs to a rival brand - do not leak another store's catalogue
+            raise Conflict(
+                "That barcode belongs to another supermarket.",
+                code="barcode_other_store",
+            )
+        product = existing
+        created = False
+    else:
+        product = Product(
+            supermarket_id=branch.store_id,
+            barcode=payload.barcode,
+            name=payload.name,
+            brand=payload.brand,
+            category=payload.category,
+            hsn_code=payload.hsn_code,
+            gst_percent=payload.gst_percent,
+            unit=payload.unit,
+            mrp_paise=payload.mrp_paise,
+            image_hue=payload.image_hue,
+            is_active=True,
+        )
+        db.add(product)
+        db.flush()
+        created = True
+
+    price = payload.price_paise if payload.price_paise is not None else payload.mrp_paise
+    bp = db.scalars(
+        select(BranchProduct).where(
+            BranchProduct.branch_id == branch.id, BranchProduct.product_id == product.id
+        )
+    ).first()
+
+    if bp is None:
+        bp = BranchProduct(
+            branch_id=branch.id,
+            product_id=product.id,
+            price_paise=price,
+            stock_qty=payload.stock_qty,
+            low_stock_threshold=5,
+            batch_no=payload.batch_no,
+        )
+        db.add(bp)
+        added_stock = payload.stock_qty
+    else:
+        bp.stock_qty += payload.stock_qty
+        bp.price_paise = price
+        if payload.batch_no:
+            bp.batch_no = payload.batch_no
+        added_stock = payload.stock_qty
+
+    if added_stock:
+        db.add(
+            StockMovement(
+                branch_id=branch.id,
+                product_id=product.id,
+                delta=added_stock,
+                balance_after=bp.stock_qty,
+                reason=StockReason.RESTOCK,
+                actor_id=user.id,
+                note=(payload.note or "Added at till")[:255],
+                created_at=datetime.utcnow(),
+            )
+        )
+
+    db.commit()
+    return {
+        "ok": True,
+        "created": created,
+        "product_id": product.id,
+        "name": product.name,
+        "barcode": product.barcode,
+        "branch_id": branch.id,
+        "stock_qty": bp.stock_qty,
+        "price_paise": bp.price_paise,
+        "message": (
+            f"{product.name} added and stocked: {bp.stock_qty} in stock"
+            if created
+            else f"{product.name} stocked: {bp.stock_qty} in stock"
+        ),
+    }
+
+
 @router.post("/inventory/adjust")
 def adjust_stock(payload: AdjustStockRequest, db: DbSession, user: CurrentUser):
     store_staff(user)
@@ -208,7 +306,7 @@ def top_sellers(
     rows = db.execute(
         select(OrderItem, Product)
         .join(Order, OrderItem.order_id == Order.id)
-        .join(Product, OrderItem.product_id == Product.id)
+        .outerjoin(Product, OrderItem.product_id == Product.id)
         .where(
             Order.branch_id == branch.id,
             Order.status.in_([OrderStatus.PAID, OrderStatus.COMPLETED]),
@@ -219,9 +317,17 @@ def top_sellers(
 
     agg: dict[str, dict] = {}
     for item, product in rows:
+        # the catalogue may have been cleared; the line keeps its own snapshot
+        key = product.id if product is not None else (item.product_id or item.barcode)
         row = agg.setdefault(
-            product.id,
-            {"name": product.name, "barcode": product.barcode, "units": 0, "revenue": 0, "disc": 0},
+            key,
+            {
+                "name": product.name if product is not None else item.name,
+                "barcode": product.barcode if product is not None else item.barcode,
+                "units": 0,
+                "revenue": 0,
+                "disc": 0,
+            },
         )
         row["units"] += item.qty
         row["revenue"] += item.total_paise
