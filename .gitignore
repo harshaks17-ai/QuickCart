@@ -12,7 +12,12 @@ venv/
 storage/bills/
 storage/tmp/
 node_modules/
+certs/
+*.pem
+*.key
+*.crt
 .DS_Store
 .idea/
 .vscode/
 *.log
+shots/

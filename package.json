@@ -1,0 +1,13 @@
+{
+  "name": "quickcart-web-checks",
+  "private": true,
+  "description": "Browser-side checks for the QuickCart customer PWA",
+  "scripts": {
+    "smoke": "node tests/dom_smoke.js",
+    "shots": "node tests/shot.js"
+  },
+  "dependencies": {
+    "jsdom": "^29.1.1",
+    "puppeteer": "^25.13.0"
+  }
+}
