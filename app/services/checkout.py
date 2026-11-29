@@ -133,12 +133,19 @@ def create_order(db: Session, user: User, branch: Branch, cart: Cart, mode: Paym
 
 
 def snapshot_order_names(db: Session, order: Order) -> None:
+    """Copy brand and HSN onto the line from the catalogue.
+
+    Lines whose product has since been removed keep whatever was snapshotted at
+    sale time, so historic bills stay intact once the catalogue is cleared.
+    """
     from app.models.catalog import Product
 
-    ids = [i.product_id for i in order.items]
+    ids = [i.product_id for i in order.items if i.product_id]
+    if not ids:
+        return
     products = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_(ids))).all()}
     for item in order.items:
-        p = products.get(item.product_id)
+        p = products.get(item.product_id) if item.product_id else None
         if p is not None:
             item.brand = p.brand
             item.hsn_code = p.hsn_code

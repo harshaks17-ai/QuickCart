@@ -75,7 +75,11 @@ class OrderItem(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     order_id: Mapped[str] = mapped_column(String(36), ForeignKey("orders.id", ondelete="CASCADE"), index=True)
-    product_id: Mapped[str] = mapped_column(String(36), ForeignKey("products.id", ondelete="RESTRICT"), index=True)
+    # nullable: the line keeps its own name/barcode/price snapshot so a bill
+    # stays printable after the product catalogue is cleared
+    product_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("products.id", ondelete="SET NULL"), index=True
+    )
 
     name: Mapped[str] = mapped_column(String(180), nullable=False)
     barcode: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
