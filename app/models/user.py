@@ -1,93 +1,106 @@
 from __future__ import annotations
 
-import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from mongoengine import (
+    BooleanField,
+    DateTimeField,
+    IntField,
+    ListField,
+    StringField,
+)
 
-from app.db.base import Base, TimestampMixin, utcnow
+from app.db.base import BaseDocument, EnumField, utcnow
 from app.models.enums import UserRole
 
 
-class User(Base, TimestampMixin):
-    __tablename__ = "users"
+class User(BaseDocument):
+    meta = {
+        "collection": "users",
+        "indexes": [
+            "role",
+            "branch_id",
+            {"fields": ["email"], "unique": True, "sparse": True},
+            {"fields": ["phone"], "unique": True, "sparse": True},
+        ],
+    }
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    role: Mapped[UserRole] = mapped_column(Enum(UserRole, native_enum=False, length=16), nullable=False, index=True)
-    email: Mapped[str | None] = mapped_column(String(255), unique=True, index=True)
-    phone: Mapped[str | None] = mapped_column(String(20), unique=True, index=True)
-    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
-    full_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    last_login_at: Mapped[datetime | None] = mapped_column(DateTime)
-    branch_id: Mapped[str | None] = mapped_column(
-        String(36), ForeignKey("branches.id", ondelete="SET NULL"), index=True
-    )
-
-    branch = relationship("Branch", back_populates="staff")
-    refresh_tokens = relationship(
-        "RefreshToken", back_populates="user", cascade="all, delete-orphan", passive_deletes=True
-    )
-
-
-class RefreshToken(Base):
-    __tablename__ = "refresh_tokens"
-
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    jti: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
-    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
-    revoked_at: Mapped[datetime | None] = mapped_column(DateTime)
-    user_agent: Mapped[str | None] = mapped_column(String(255))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
-
-    user = relationship("User", back_populates="refresh_tokens")
+    role = EnumField(UserRole, required=True)
+    email = StringField(max_length=255)
+    phone = StringField(max_length=20)
+    password_hash = StringField(required=True)
+    full_name = StringField(max_length=120, default="")
+    is_active = BooleanField(default=True)
+    last_login_at = DateTimeField()
+    branch_id = StringField(max_length=36)
 
 
-class OtpRequest(Base):
+class RefreshToken(BaseDocument):
+    meta = {
+        "collection": "refresh_tokens",
+        "indexes": [
+            {"fields": ["jti"], "unique": True},
+            "user_id",
+            "expires_at",
+        ],
+    }
+
+    user_id = StringField(required=True, max_length=36)
+    jti = StringField(required=True, max_length=64)
+    expires_at = DateTimeField(required=True)
+    revoked_at = DateTimeField()
+    user_agent = StringField(max_length=255)
+    created_at = DateTimeField(default=utcnow)
+
+
+class OtpRequest(BaseDocument):
     """One-time password for phone sign-in. Only the hash is stored."""
 
-    __tablename__ = "otp_requests"
+    meta = {
+        "collection": "otp_requests",
+        "indexes": ["phone", "-created_at"],
+    }
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    phone: Mapped[str] = mapped_column(String(20), index=True, nullable=False)
-    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    purpose: Mapped[str] = mapped_column(String(24), nullable=False, default="login")
-    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    consumed_at: Mapped[datetime | None] = mapped_column(DateTime)
-    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    phone = StringField(required=True, max_length=20)
+    code_hash = StringField(required=True, max_length=64)
+    purpose = StringField(max_length=24, default="login")
+    attempts = IntField(default=0)
+    consumed_at = DateTimeField()
+    expires_at = DateTimeField(required=True)
+    created_at = DateTimeField(default=utcnow)
 
 
-class OAuthIdentity(Base):
+class OAuthIdentity(BaseDocument):
     """Links a Google or Apple identity to a user account."""
 
-    __tablename__ = "oauth_identities"
+    meta = {
+        "collection": "oauth_identities",
+        "indexes": [
+            {"fields": ["provider", "subject"], "unique": True},
+            "user_id",
+        ],
+    }
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    provider: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
-    subject: Mapped[str] = mapped_column(String(191), nullable=False, index=True)
-    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    email: Mapped[str | None] = mapped_column(String(255))
-    display_name: Mapped[str | None] = mapped_column(String(120))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
-
-    __table_args__ = (UniqueConstraint("provider", "subject", name="uq_oauth_identity"),)
+    provider = StringField(required=True, max_length=16)
+    subject = StringField(required=True, max_length=191)
+    user_id = StringField(required=True, max_length=36)
+    email = StringField(max_length=255)
+    display_name = StringField(max_length=120)
+    created_at = DateTimeField(default=utcnow)
 
 
-class Feedback(Base):
+class Feedback(BaseDocument):
     """Customer feedback, stored and visible to the admin console."""
 
-    __tablename__ = "feedback"
+    meta = {
+        "collection": "feedback",
+        "indexes": ["user_id", "-created_at"],
+    }
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    category: Mapped[str] = mapped_column(String(32), nullable=False, default="general")
-    rating: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    message: Mapped[str] = mapped_column(Text, nullable=False)
-    context: Mapped[str | None] = mapped_column(String(255))
-    status: Mapped[str] = mapped_column(String(24), nullable=False, default="new")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False, index=True)
+    user_id = StringField(required=True, max_length=36)
+    category = StringField(max_length=32, default="general")
+    rating = IntField(default=0)
+    message = StringField(required=True)
+    context = StringField(max_length=255)
+    status = StringField(max_length=24, default="new")
+    created_at = DateTimeField(default=utcnow)

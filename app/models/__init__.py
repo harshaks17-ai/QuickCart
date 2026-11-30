@@ -10,7 +10,7 @@ from app.models.enums import (
     StockReason,
     UserRole,
 )
-from app.models.offer import Offer, OfferProduct
+from app.models.offer import Offer
 from app.models.order import (
     AppSetting,
     AuditLog,
@@ -39,7 +39,6 @@ __all__ = [
     "ExitToken",
     "ExitTokenStatus",
     "Offer",
-    "OfferProduct",
     "OfferType",
     "Feedback",
     "OAuthIdentity",

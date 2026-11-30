@@ -1,50 +1,42 @@
 from __future__ import annotations
 
-import uuid
-from datetime import datetime
+from mongoengine import (
+    BooleanField,
+    DateTimeField,
+    IntField,
+    ListField,
+    StringField,
+)
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column, relationship
-
-from app.db.base import Base, TimestampMixin
+from app.db.base import BaseDocument, EnumField
 from app.models.enums import OfferType
 
 
-class Offer(Base, TimestampMixin):
-    __tablename__ = "offers"
+class Offer(BaseDocument):
+    meta = {
+        "collection": "offers",
+        "indexes": [
+            "branch_id",
+            "is_active",
+            "product_ids",  # multikey: "which offers cover this product?"
+        ],
+    }
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    name: Mapped[str] = mapped_column(String(120), nullable=False)
-    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    offer_type: Mapped[OfferType] = mapped_column(
-        Enum(OfferType, native_enum=False, length=20), nullable=False
-    )
-    branch_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("branches.id", ondelete="CASCADE"), index=True)
-    discount_percent: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    discount_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    buy_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    get_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    min_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    combo_price_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    priority: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
-    is_stackable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    max_discount_paise: Mapped[int | None] = mapped_column(Integer)
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    valid_from: Mapped[datetime | None] = mapped_column(DateTime)
-    valid_to: Mapped[datetime | None] = mapped_column(DateTime)
-
-    products = relationship(
-        "OfferProduct", back_populates="offer", cascade="all, delete-orphan", lazy="selectin"
-    )
-
-
-class OfferProduct(Base):
-    __tablename__ = "offer_products"
-    __table_args__ = (UniqueConstraint("offer_id", "product_id", name="uq_offer_product"),)
-
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    offer_id: Mapped[str] = mapped_column(String(36), ForeignKey("offers.id", ondelete="CASCADE"), index=True)
-    product_id: Mapped[str] = mapped_column(String(36), ForeignKey("products.id", ondelete="CASCADE"), index=True)
-
-    offer = relationship("Offer", back_populates="products")
-    product = relationship("Product")
+    name = StringField(max_length=120, required=True)
+    description = StringField(default="")
+    offer_type = EnumField(OfferType, required=True)
+    branch_id = StringField(max_length=36)
+    discount_percent = IntField(default=0)
+    discount_paise = IntField(default=0)
+    buy_qty = IntField(default=0)
+    get_qty = IntField(default=0)
+    min_qty = IntField(default=1)
+    combo_price_paise = IntField(default=0)
+    priority = IntField(default=100)
+    is_stackable = BooleanField(default=False)
+    max_discount_paise = IntField()
+    is_active = BooleanField(default=True)
+    valid_from = DateTimeField()
+    valid_to = DateTimeField()
+    # empty list == store-wide offer (matches the old OfferProduct join table)
+    product_ids = ListField(StringField(max_length=36), default=list)
