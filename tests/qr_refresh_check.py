@@ -14,7 +14,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import sqlite3
 import sys
 import time
 import urllib.error
@@ -22,9 +21,17 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.db.session import connect_db  # noqa: E402
+from app.models.enums import ExitTokenStatus  # noqa: E402
+from app.models.order import Order  # noqa: E402
+
+# same database the running server uses (.env MONGODB_DB)
+connect_db()
+
 BASE = "http://127.0.0.1:8000"
 PASSWORD = "scan2go123"
-DB = Path(__file__).resolve().parents[1] / "quickcart_test.db"
 fails: list[str] = []
 
 
@@ -66,28 +73,22 @@ def login(identifier):
 
 
 def live_token(order_id: str):
-    """The token row the server currently holds for this order."""
-    con = sqlite3.connect(f"file:{DB.as_posix()}?mode=ro", uri=True)
-    try:
-        return con.execute(
-            "SELECT jti, status FROM exit_tokens WHERE order_id = ?", (order_id,)
-        ).fetchone()
-    finally:
-        con.close()
+    """The token the server currently holds for this order."""
+    order = Order.objects(id=order_id).first()
+    token = order.exit_token if order else None
+    if token is None:
+        return None
+    return token.jti, token.status.value
 
 
 def expire_token(order_id: str) -> None:
     """Age the pass so the renewal path can be exercised."""
-    con = sqlite3.connect(DB)
-    try:
-        con.execute(
-            "UPDATE exit_tokens SET expires_at = ? WHERE order_id = ?",
-            ((datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=5))
-             .isoformat(sep=" ", timespec="microseconds"), order_id),
-        )
-        con.commit()
-    finally:
-        con.close()
+    naive_now = datetime.now(timezone.utc).replace(tzinfo=None)
+    updated = Order.objects(id=order_id).update(
+        set__exit_token__expires_at=naive_now - timedelta(minutes=5)
+    )
+    if not updated:
+        raise SystemExit(f"no order {order_id} with an exit pass found")
 
 
 cust, cu = login("customer@scan2go.test")
@@ -120,7 +121,7 @@ def place_order() -> str:
 print("=== the customer holds a pass and the gate scans the QR ===")
 oid = place_order()
 row = live_token(oid)
-check("the server holds an active pass", bool(row) and row[1] == "ACTIVE", str(row))
+check("the server holds an active pass", bool(row) and row[1] == ExitTokenStatus.ACTIVE.value, str(row))
 jti1 = row[0]
 
 st, png1 = req(f"/api/orders/{oid}/exit-qr.png", "GET", None, cust, raw=True)
@@ -149,7 +150,7 @@ st, refreshed = req(f"/api/orders/{oid2}/exit-pass", "POST", {}, cust)
 check("the expired pass is renewed", st == 200, str(refreshed)[:140])
 row2b = live_token(oid2)
 check("the renewed pass has a new jti", row2b and row2b[0] != jti_old, str(row2b))
-check("the renewed pass is active", row2b and row2b[1] == "ACTIVE", str(row2b))
+check("the renewed pass is active", row2b and row2b[1] == ExitTokenStatus.ACTIVE.value, str(row2b))
 
 st, png2 = req(f"/api/orders/{oid2}/exit-qr.png?t=2", "GET", None, cust, raw=True)
 check("QR re-served after the renewal", st == 200 and png2[:4] == b"\x89PNG", str(st))

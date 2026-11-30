@@ -12,17 +12,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ["ENVIRONMENT"] = "test"
 os.environ["SECRET_KEY"] = "test-secret-key-for-smoke-run-only-0123456789"
 os.environ["SEED_ON_STARTUP"] = "false"
-os.environ["DATABASE_URL"] = f"sqlite:///{(Path(tempfile.gettempdir()) / 'scan2go_smoke.db').as_posix()}"
 os.environ["RAZORPAY_KEY_ID"] = ""
 os.environ["RAZORPAY_KEY_SECRET"] = ""
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.db.base import Base  # noqa: E402
-from app.db.session import engine  # noqa: E402
+from app.db.session import connect_db, ensure_indexes  # noqa: E402
 from app.main import app  # noqa: E402
 from app.seed import seed  # noqa: E402
-from app.db.session import SessionLocal  # noqa: E402
 from app.services.payments import expected_signature  # noqa: E402
 
 PASSWORD = "scan2go123"
@@ -38,13 +35,11 @@ def banner(msg: str) -> None:
 
 
 def main() -> int:
-    db_file = engine.url.database
-    Path(db_file).unlink(missing_ok=True)
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
-    with SessionLocal() as db:
-        # the app ships with an empty catalogue; this walkthrough needs barcodes
-        seed(db, with_products=True)
+    db = connect_db("quickcart_smoke")
+    db.client.drop_database("quickcart_smoke")
+    ensure_indexes()
+    # the app ships with an empty catalogue; this walkthrough needs barcodes
+    seed(db, with_products=True)
 
     failures: list[str] = []
 

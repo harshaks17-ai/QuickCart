@@ -12,15 +12,13 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from pymongo.database import Database
 
 from app.core.security import hash_password
-from app.db.base import Base
-from app.db.session import SessionLocal, engine
+from app.db.session import connect_db, ensure_indexes
 from app.models.catalog import Branch, BranchProduct, Product, Store
 from app.models.enums import OfferType, UserRole
-from app.models.offer import Offer, OfferProduct
+from app.models.offer import Offer
 from app.models.user import User
 
 log = logging.getLogger("scan2go.seed")
@@ -75,49 +73,49 @@ def batch_dates(category: str, variant: int = 0) -> tuple[datetime, datetime]:
     return manufactured, expiry
 
 
-def backfill_product_specs(db: Session) -> None:
+def backfill_product_specs(db: Database) -> None:
     """Fill weight/dates that are missing. Idempotent: safe on every startup.
 
     Old databases were seeded before physical specs existed, so their
     products scanned as 0 g with no dates. Only null/zero rows are touched."""
     changed = False
-    for product in db.scalars(select(Product).where(Product.weight_g == 0)).all():
+    for product in Product.objects(weight_g=0):
         product.weight_g = weight_from_name(product.name, product.unit, product.category)
+        product.save()
         changed = True
-    for bp in db.scalars(select(BranchProduct).where(BranchProduct.manufactured_date.is_(None))).all():
-        product = bp.product
+    pending = list(BranchProduct.objects(manufactured_date=None))
+    products = {p.id: p for p in Product.objects(id__in=[b.product_id for b in pending])}
+    for bp in pending:
+        product = products.get(bp.product_id)
         manufactured, expiry = batch_dates(product.category if product else "", variant=bp.id.__hash__() % 7)
         bp.manufactured_date = manufactured
         if bp.expiry_date is None:
             bp.expiry_date = expiry
+        bp.save()
         changed = True
     if changed:
-        db.commit()
         log.info("backfilled product weights and batch dates")
     _backfill_demo_logins(db)
 
 
-def _backfill_demo_logins(db: Session) -> None:
+def _backfill_demo_logins(db: Database) -> None:
     """Gate + cashier logins for the demo branch on databases seeded before
     the separate exit/cash roles existed. No-op once both are present."""
-    demo_branch = db.scalars(select(Branch).where(Branch.code == DEMO_BRANCH_CODE)).first()
+    demo_branch = Branch.objects(code=DEMO_BRANCH_CODE).first()
     if demo_branch is None:
         return
     for role, phone, name in (
         (UserRole.GATE, "9000000005", "Exit Gate Desk"),
         (UserRole.CASHIER, "9000000006", "Cash Counter"),
     ):
-        exists = db.scalars(select(User).where(User.phone == phone)).first()
+        exists = User.objects(phone=phone).first()
         if exists is None:
-            db.add(
-                User(
-                    role=role, phone=phone, full_name=name,
-                    password_hash=hash_password(DEMO_PASSWORD),
-                    is_active=True, branch_id=demo_branch.id,
-                )
-            )
+            User(
+                role=role, phone=phone, full_name=name,
+                password_hash=hash_password(DEMO_PASSWORD),
+                is_active=True, branch_id=demo_branch.id,
+            ).save()
             log.info("backfilled %s login (%s)", role.value, phone)
-    db.commit()
 
 # name, brand, category, hsn, gst%, unit, mrp paise, tile hue
 CATALOGUE: list[tuple[str, str, str, str, int, str, int, int]] = [
@@ -321,7 +319,7 @@ def local_logo(code: str) -> str | None:
     return None
 
 
-def _seed_admin(db: Session) -> None:
+def _seed_admin(db: Database) -> None:
     """The only data a fresh app starts with: one administrator login.
 
     Everything else — supermarkets, branches, staff logins, products, offers,
@@ -331,23 +329,20 @@ def _seed_admin(db: Session) -> None:
     email = os.environ.get("ADMIN_SEED_EMAIL", "admin@scan2go.test")
     password = os.environ.get("ADMIN_SEED_PASSWORD", "scan2go123")
     name = os.environ.get("ADMIN_SEED_NAME", "Scan2Go Admin")
-    db.add(
-        User(
-            role=UserRole.ADMIN,
-            email=email,
-            phone=phone,
-            full_name=name,
-            password_hash=hash_password(password),
-            is_active=True,
-        )
-    )
-    db.commit()
+    User(
+        role=UserRole.ADMIN,
+        email=email,
+        phone=phone,
+        full_name=name,
+        password_hash=hash_password(password),
+        is_active=True,
+    ).save()
     log.info("seeded admin login (%s)", phone)
 
 
-def seed(db: Session, with_products: bool = False) -> None:
+def seed(db: Database, with_products: bool = False) -> None:
     """Full demo world. Test-only: the shipped app seeds the admin alone."""
-    if db.execute(select(func.count(Store.id))).scalar_one() > 0:
+    if Store.objects.count() > 0:
         return
 
     SEED_PRODUCTS = with_products  # keep the shipped catalogue empty
@@ -357,8 +352,7 @@ def seed(db: Session, with_products: bool = False) -> None:
             name=name, code=code, logo_text=mark, tagline=tagline,
             accent=accent, ink=ink, emblem=emblem, logo_url=local_logo(code),
         )
-        db.add(store)
-        db.flush()
+        store.save()
 
         branches: list[Branch] = []
         for bname, bcode, address, city, pincode, phone, gstin in BRANCHES.get(code, []):
@@ -366,9 +360,8 @@ def seed(db: Session, with_products: bool = False) -> None:
                 store_id=store.id, name=bname, code=bcode, address=address, city=city,
                 pincode=pincode, phone=phone, gstin=gstin, counter_count=1,
             )
-            db.add(branch)
+            branch.save()
             branches.append(branch)
-        db.flush()
 
         if not SEED_PRODUCTS:
             log.info("seeded %s: %d locations, no products (catalogue left empty)", name, len(branches))
@@ -389,10 +382,9 @@ def seed(db: Session, with_products: bool = False) -> None:
                 unit=unit, mrp_paise=price, weight_g=weight_from_name(pname, unit, category),
                 image_hue=hue, is_active=True,
             )
-            db.add(product)
+            product.save()
             catalogue_products[(code, pname)] = product
             priced.append((product, price))
-        db.flush()
 
         for p_index, (product, price) in enumerate(priced):
             for b_index, branch in enumerate(branches):
@@ -400,15 +392,12 @@ def seed(db: Session, with_products: bool = False) -> None:
                 if (p_index * 3 + b_index * 5) % 11 == 0:
                     continue
                 manufactured, expiry = batch_dates(product.category, variant=p_index + b_index)
-                db.add(
-                    BranchProduct(
-                        branch_id=branch.id, product_id=product.id, price_paise=price,
-                        stock_qty=25 + ((p_index * 7 + b_index * 11) % 70),
-                        low_stock_threshold=6, batch_no=f"B{brand_index}{b_index + 1}{p_index % 9}",
-                        manufactured_date=manufactured, expiry_date=expiry,
-                    )
-                )
-        db.flush()
+                BranchProduct(
+                    branch_id=branch.id, product_id=product.id, price_paise=price,
+                    stock_qty=25 + ((p_index * 7 + b_index * 11) % 70),
+                    low_stock_threshold=6, batch_no=f"B{brand_index}{b_index + 1}{p_index % 9}",
+                    manufactured_date=manufactured, expiry_date=expiry,
+                ).save()
 
         _seed_offers(db, branches, code, catalogue_products)
         log.info("seeded %s: %d locations, %d products", name, len(branches), len(priced))
@@ -416,11 +405,10 @@ def seed(db: Session, with_products: bool = False) -> None:
     if SEED_PRODUCTS:
         _seed_branch_locked(db)
     _seed_staff(db)
-    db.commit()
     log.info("seed complete: %d brands", len(SUPERMARKETS))
 
 
-def _seed_offers(db: Session, branches: list[Branch], code: str, catalogue: dict) -> None:
+def _seed_offers(db: Database, branches: list[Branch], code: str, catalogue: dict) -> None:
     def pid(item: str) -> str | None:
         p = catalogue.get((code, item))
         return p.id if p else None
@@ -447,21 +435,19 @@ def _seed_offers(db: Session, branches: list[Branch], code: str, catalogue: dict
             continue
         offer = Offer(
             name=title, description=desc, offer_type=otype, branch_id=None, is_active=True,
-            valid_from=datetime.utcnow() - timedelta(days=1), **extra,
+            valid_from=datetime.utcnow() - timedelta(days=1),
+            product_ids=ids, **extra,
         )
-        db.add(offer)
-        db.flush()
-        for p in ids:
-            db.add(OfferProduct(offer_id=offer.id, product_id=p))
+        offer.save()
 
 
-def _seed_branch_locked(db: Session) -> None:
+def _seed_branch_locked(db: Database) -> None:
     """Demo products stocked at DMart Gandhinagar and nowhere else.
 
     Their barcodes are the ones on the printable test sheet, so scanning one from
     any other location fails with product_not_in_branch.
     """
-    branch = db.scalars(select(Branch).where(Branch.code == DEMO_BRANCH_CODE)).first()
+    branch = Branch.objects(code=DEMO_BRANCH_CODE).first()
     if branch is None:
         log.warning("demo branch %s missing, skipping locked products", DEMO_BRANCH_CODE)
         return
@@ -489,23 +475,19 @@ def _seed_branch_locked(db: Session) -> None:
             unit="pc", mrp_paise=mrp, weight_g=weight_from_name(name, "pc", category),
             image_hue=hue, is_active=True,
         )
-        db.add(product)
-        db.flush()
+        product.save()
         manufactured, expiry = batch_dates(category, variant=i)
-        db.add(
-            BranchProduct(
-                branch_id=branch.id, product_id=product.id, price_paise=mrp,
-                stock_qty=60 + i, low_stock_threshold=5, batch_no="GHN-1",
-                manufactured_date=manufactured, expiry_date=expiry,
-            )
-        )
-    db.flush()
+        BranchProduct(
+            branch_id=branch.id, product_id=product.id, price_paise=mrp,
+            stock_qty=60 + i, low_stock_threshold=5, batch_no="GHN-1",
+            manufactured_date=manufactured, expiry_date=expiry,
+        ).save()
     log.info("locked %d demo products to %s", len(demo_items), DEMO_BRANCH_CODE)
 
 
-def _seed_staff(db: Session) -> None:
-    demo_branch = db.scalars(select(Branch).where(Branch.code == DEMO_BRANCH_CODE)).first()
-    db.add_all([
+def _seed_staff(db: Database) -> None:
+    demo_branch = Branch.objects(code=DEMO_BRANCH_CODE).first()
+    for user in [
         User(role=UserRole.ADMIN, email=DEMO_ACCOUNTS["admin"]["email"], phone=DEMO_ACCOUNTS["admin"]["phone"],
              full_name=DEMO_ACCOUNTS["admin"]["full_name"], password_hash=hash_password(DEMO_PASSWORD), is_active=True),
         User(role=UserRole.STORE, email=DEMO_ACCOUNTS["store"]["email"], phone=DEMO_ACCOUNTS["store"]["phone"],
@@ -519,24 +501,20 @@ def _seed_staff(db: Session) -> None:
         User(role=UserRole.CASHIER, phone="9000000006", full_name="Cash Counter",
              password_hash=hash_password(DEMO_PASSWORD), is_active=True,
              branch_id=demo_branch.id if demo_branch else None),
-    ])
+    ]:
+        user.save()
 
 
 def seed_if_empty() -> None:
     """App startup: a fresh database gets exactly one admin login."""
-    Base.metadata.create_all(bind=engine)
-    db = SessionLocal()
-    try:
-        has_admin = db.execute(
-            select(func.count(User.id)).where(User.role == UserRole.ADMIN)
-        ).scalar_one()
-        if has_admin == 0:
-            _seed_admin(db)
-        else:
-            # existing world: heal products seeded before physical specs
-            backfill_product_specs(db)
-    finally:
-        db.close()
+    db = connect_db()
+    ensure_indexes()
+    has_admin = User.objects(role=UserRole.ADMIN).count()
+    if has_admin == 0:
+        _seed_admin(db)
+    else:
+        # existing world: heal products seeded before physical specs
+        backfill_product_specs(db)
 
 
 if __name__ == "__main__":
@@ -548,18 +526,13 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     if args.demo:
-        from app.db.base import Base
-
-        Base.metadata.create_all(bind=engine)
-        db = SessionLocal()
-        try:
-            seed(db, with_products=True)
-            print("Demo seed complete. Demo accounts (password scan2go123):")
-            print("  customer@scan2go.test / 9000000003")
-            print("  store@scan2go.test    / 9000000002")
-            print("  admin@scan2go.test    / 9000000001")
-        finally:
-            db.close()
+        db = connect_db()
+        ensure_indexes()
+        seed(db, with_products=True)
+        print("Demo seed complete. Demo accounts (password scan2go123):")
+        print("  customer@scan2go.test / 9000000003")
+        print("  store@scan2go.test    / 9000000002")
+        print("  admin@scan2go.test    / 9000000001")
     else:
         seed_if_empty()
         print("Seed complete. Admin login:", os.environ.get("ADMIN_SEED_PHONE", "9000000001"))

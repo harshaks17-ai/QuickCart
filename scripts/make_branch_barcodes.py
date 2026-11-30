@@ -12,9 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from sqlalchemy import select
-
-from app.db.session import SessionLocal
+from app.db.session import connect_db
 from app.models.catalog import Branch, BranchProduct, Product, Store
 
 BRANCH_CODE = "DM-AHM-01"
@@ -48,23 +46,22 @@ footer{padding:20px 24px;color:#7B8494;font-size:13px}
 
 
 def main() -> None:
-    db = SessionLocal()
-    try:
-        branch = db.scalars(select(Branch).where(Branch.code == BRANCH_CODE)).first()
-        if branch is None:
-            raise SystemExit(f"Branch {BRANCH_CODE} is not seeded. Run the seed first.")
-        store = db.get(Store, branch.store_id)
-        rows = db.execute(
-            select(BranchProduct, Product)
-            .join(Product, BranchProduct.product_id == Product.id)
-            .where(
-                BranchProduct.branch_id == branch.id,
-                BranchProduct.batch_no == DEMO_BATCH,  # branch locked demo items only
-            )
-            .order_by(Product.name)
-        ).all()
-    finally:
-        db.close()
+    connect_db()
+    branch = Branch.objects(code=BRANCH_CODE).first()
+    if branch is None:
+        raise SystemExit(f"Branch {BRANCH_CODE} is not seeded. Run the seed first.")
+    store = Store.objects(id=branch.store_id).first()
+    bps = list(
+        BranchProduct.objects(
+            branch_id=branch.id,
+            batch_no=DEMO_BATCH,  # branch locked demo items only
+        )
+    )
+    products = {p.id: p for p in Product.objects(id__in=[b.product_id for b in bps])}
+    rows = sorted(
+        [(bp, products[bp.product_id]) for bp in bps if bp.product_id in products],
+        key=lambda r: r[1].name,
+    )
 
     cards, csv_lines = [], ["name,brand,barcode,price_rupees,gst_percent,branch_code"]
     for bp, p in rows:

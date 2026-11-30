@@ -8,9 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from sqlalchemy import select
-
-from app.db.session import SessionLocal
+from app.db.session import connect_db
 from app.models.catalog import Branch, BranchProduct, Product, Store
 
 OUT = Path(__file__).resolve().parents[1] / "web" / "barcodes.html"
@@ -46,46 +44,45 @@ footer{padding:20px 24px;color:#7B8494;font-size:13px}
 
 
 def main() -> None:
-    db = SessionLocal()
-    try:
-        stores = db.scalars(select(Store).order_by(Store.name)).all()
-        sections: list[str] = []
-        total = 0
-        for store in stores:
-            rows = db.execute(
-                select(BranchProduct, Product, Branch)
-                .join(Product, BranchProduct.product_id == Product.id)
-                .join(Branch, BranchProduct.branch_id == Branch.id)
-                .where(Branch.store_id == store.id)
-                .order_by(Product.name)
-            ).all()
-            first_branch = {}
-            for bp, p, b in rows:
-                first_branch.setdefault(p.id, b)
+    connect_db()
+    stores = Store.objects.order_by("name")
+    sections: list[str] = []
+    total = 0
+    for store in stores:
+        branches = list(Branch.objects(store_id=store.id))
+        branch_map = {b.id: b for b in branches}
+        bps = list(BranchProduct.objects(branch_id__in=list(branch_map)))
+        products = {p.id: p for p in Product.objects(id__in=[b.product_id for b in bps])}
+        rows = sorted(
+            [(bp, products[bp.product_id], branch_map[bp.branch_id])
+             for bp in bps if bp.product_id in products and bp.branch_id in branch_map],
+            key=lambda r: r[1].name,
+        )
+        first_branch = {}
+        for bp, p, b in rows:
+            first_branch.setdefault(p.id, b)
 
-            cards = []
-            for bp, p, b in rows:
-                if first_branch.get(p.id) is not b:
-                    continue  # one sheet entry per product
-                total += 1
-                url = "https://api.qrserver.com/v1/create-barcode/?type=code128&scale=3&text=" + p.barcode
-                cards.append(
-                    f'<div class="card"><h3>{html.escape(p.name)}</h3>'
-                    f'<div class="brand">{html.escape(p.brand)} &middot; {html.escape(p.category)}</div>'
-                    f'<img src="{url}" alt="{html.escape(p.barcode)}">'
-                    f'<div class="code">{html.escape(p.barcode)}</div>'
-                    f'<div class="price">{b.name.split()[0]} &middot; Rs.{bp.price_paise / 100:.2f}</div></div>'
-                )
-
-            sections.append(
-                f'<section><h2><span class="dot" style="background:{store.accent}"></span>'
-                f'{html.escape(store.name)}</h2>'
-                f'<p class="sub">{html.escape(store.tagline)} &middot; {len(rows)} barcodes across '
-                f'{len(store.branches) if isinstance(store.branches, list) else 0} locations</p>'
-                f'<div class="grid">{"".join(cards)}</div></section>'
+        cards = []
+        for bp, p, b in rows:
+            if first_branch.get(p.id) is not b:
+                continue  # one sheet entry per product
+            total += 1
+            url = "https://api.qrserver.com/v1/create-barcode/?type=code128&scale=3&text=" + p.barcode
+            cards.append(
+                f'<div class="card"><h3>{html.escape(p.name)}</h3>'
+                f'<div class="brand">{html.escape(p.brand)} &middot; {html.escape(p.category)}</div>'
+                f'<img src="{url}" alt="{html.escape(p.barcode)}">'
+                f'<div class="code">{html.escape(p.barcode)}</div>'
+                f'<div class="price">{b.name.split()[0]} &middot; Rs.{bp.price_paise / 100:.2f}</div></div>'
             )
-    finally:
-        db.close()
+
+        sections.append(
+            f'<section><h2><span class="dot" style="background:{store.accent}"></span>'
+            f'{html.escape(store.name)}</h2>'
+            f'<p class="sub">{html.escape(store.tagline)} &middot; {len(rows)} barcodes across '
+            f'{len(branches)} locations</p>'
+            f'<div class="grid">{"".join(cards)}</div></section>'
+        )
 
     doc = f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">

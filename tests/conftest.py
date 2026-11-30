@@ -3,42 +3,40 @@
 from __future__ import annotations
 
 import os
-import tempfile
-from pathlib import Path
 
 import pytest
 
-TMP_DB = Path(tempfile.gettempdir()) / "scan2go_pytest.db"
-if TMP_DB.exists():
-    TMP_DB.unlink()
-
 os.environ["ENVIRONMENT"] = "test"
 os.environ["SECRET_KEY"] = "pytest-secret-key-0123456789-abcdefghijklmnop"
-os.environ["DATABASE_URL"] = f"sqlite:///{TMP_DB.as_posix()}"
+os.environ["MONGODB_DB"] = "quickcart_test"
 os.environ["SEED_ON_STARTUP"] = "false"
 os.environ["RAZORPAY_KEY_ID"] = ""
 os.environ["RAZORPAY_KEY_SECRET"] = ""
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.db.base import Base  # noqa: E402
-from app.db.session import SessionLocal, engine  # noqa: E402
+from app.db.session import connect_db, disconnect_db, ensure_indexes  # noqa: E402
 from app.main import app  # noqa: E402
 from app.seed import seed  # noqa: E402
 
+TEST_DB = "quickcart_test"
 PASSWORD = "scan2go123"
 BARCODES = ["8901234567890", "8901725100087", "8901063093116", "8901491109871", "8901491101815"]
 
 
 @pytest.fixture(scope="session", autouse=True)
 def prepared_db():
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
-    with SessionLocal() as db:
-        # the app ships with an empty catalogue; the suite needs barcodes
-        seed(db, with_products=True)
+    # first connect wins: the whole suite runs against quickcart_test only
+    db = connect_db(TEST_DB)
+    db.client.drop_database(TEST_DB)  # leftovers from an earlier run
+    ensure_indexes()
+    # the app ships with an empty catalogue; the suite needs barcodes
+    seed(db, with_products=True)
     yield
-    Base.metadata.drop_all(bind=engine)
+    # every TestClient lifespan shut the client down — reopen to clean up
+    fresh = connect_db(TEST_DB)
+    fresh.client.drop_database(TEST_DB)
+    disconnect_db()
 
 
 @pytest.fixture()

@@ -25,15 +25,14 @@ import logging
 import sys
 from pathlib import Path
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from pymongo.database import Database
 
 # allow `python -m scripts.load_catalogue` from the project root
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.db.session import SessionLocal, engine  # noqa: E402
+from app.db.session import connect_db  # noqa: E402
 from app.models.catalog import Branch, BranchProduct, Product, Store  # noqa: E402
-from app.models.offer import Offer, OfferProduct  # noqa: E402
+from app.models.offer import Offer  # noqa: E402
 from app.seed import (  # noqa: E402
     BRANCHES,
     CATALOGUE,
@@ -46,18 +45,14 @@ log = logging.getLogger("scan2go.catalogue")
 PRODUCTS_PER_STORE = 23
 
 
-def store_branches(db: Session, store_id: str) -> list[Branch]:
-    return list(
-        db.scalars(select(Branch).where(Branch.store_id == store_id).order_by(Branch.name)).all()
-    )
+def store_branches(db: Database, store_id: str) -> list[Branch]:
+    return list(Branch.objects(store_id=store_id).order_by("name"))
 
 
-def add_products(db: Session, store: Store, branches: list[Branch], brand_index: int, factor: float) -> int:
+def add_products(db: Database, store: Store, branches: list[Branch], brand_index: int, factor: float) -> int:
     """Create this store's products and stock them across its branches."""
     code = store.code
-    existing = set(
-        db.scalars(select(Product.barcode).where(Product.supermarket_id == store.id)).all()
-    )
+    existing = {p.barcode for p in Product.objects(supermarket_id=store.id).only("barcode")}
 
     slice_start = (brand_index * 5) % len(CATALOGUE)
     picks = [CATALOGUE[(slice_start + i) % len(CATALOGUE)] for i in range(PRODUCTS_PER_STORE)]
@@ -87,38 +82,28 @@ def add_products(db: Session, store: Store, branches: list[Branch], brand_index:
             image_hue=hue,
             is_active=True,
         )
-        db.add(product)
-        db.flush()
+        product.save()
         catalogue[(code, pname)] = product
         made += 1
 
         for b_index, branch in enumerate(branches):
-            # autoflush is off, so a BranchProduct added earlier in this same
-            # transaction would not be visible to this check
-            stocked = any(
-                bp.branch_id == branch.id for bp in product.branch_products
-            ) or (
-                db.scalar(
-                    select(BranchProduct.id).where(
-                        BranchProduct.branch_id == branch.id, BranchProduct.product_id == product.id
-                    )
-                )
+            stocked = (
+                BranchProduct.objects(
+                    branch_id=branch.id, product_id=product.id
+                ).first()
                 is not None
             )
             if stocked:
                 continue
-            db.add(
-                BranchProduct(
-                    branch_id=branch.id,
-                    product_id=product.id,
-                    price_paise=price,
-                    stock_qty=25 + ((p_index * 7 + b_index * 11) % 70),
-                    low_stock_threshold=6,
-                    batch_no=f"B{brand_index}{b_index + 1}{p_index % 9}",
-                )
-            )
+            BranchProduct(
+                branch_id=branch.id,
+                product_id=product.id,
+                price_paise=price,
+                stock_qty=25 + ((p_index * 7 + b_index * 11) % 70),
+                low_stock_threshold=6,
+                batch_no=f"B{brand_index}{b_index + 1}{p_index % 9}",
+            ).save()
 
-    db.flush()
     if made:
         log.info("%s: added %d products", store.name, made)
     return made
@@ -143,7 +128,7 @@ def offer_plan() -> list[tuple[str, str, str, dict, list[str]]]:
     ]
 
 
-def link_offers(db: Session) -> tuple[int, int]:
+def link_offers(db: Database) -> tuple[int, int]:
     """Attach products to offers. Returns (offers_created, links_created).
 
     `app.seed` writes one offer per store under the same name, all global
@@ -158,34 +143,26 @@ def link_offers(db: Session) -> tuple[int, int]:
     created = 0
     linked = 0
 
-    for store in db.scalars(select(Store)).all():
-        products = list(db.scalars(select(Product).where(Product.supermarket_id == store.id)).all())
+    for store in Store.objects:
+        products = list(Product.objects(supermarket_id=store.id))
         if not products:
             continue
         by_name = {p.name: p for p in products}
+        store_pids = {p.id for p in products}
 
         for title, desc, otype, extra, names in offer_plan():
             ids = [by_name[n].id for n in names if n in by_name]
             if len(ids) < 2:
                 continue
 
-            store_product_ids = set(db.scalars(
-                select(OfferProduct.product_id)
-                .join(Offer, OfferProduct.offer_id == Offer.id)
-                .join(Product, OfferProduct.product_id == Product.id)
-                .where(Offer.name == title, Product.supermarket_id == store.id)
-            ).all())
-
             # Reuse this store's existing instance of the offer when there is one - that is
             # what makes a re-run idempotent. Otherwise prefer a completely unused
             # instance, and only then create a new one.
             same_store: list[Offer] = []
             unused: list[Offer] = []
-            for candidate in db.scalars(select(Offer).where(Offer.name == title)).all():
-                have = set(db.scalars(
-                    select(OfferProduct.product_id).where(OfferProduct.offer_id == candidate.id)
-                ).all())
-                if have & store_product_ids:
+            for candidate in Offer.objects(name=title):
+                have = set(candidate.product_ids)
+                if have & store_pids:
                     same_store.append(candidate)
                 elif not have:
                     unused.append(candidate)
@@ -200,61 +177,41 @@ def link_offers(db: Session) -> tuple[int, int]:
                     branch_id=None,
                     is_active=True,
                     valid_from=datetime.utcnow() - timedelta(days=1),
+                    product_ids=[],
                     **extra,
                 )
-                db.add(offer)
-                db.flush()
+                offer.save()
                 created += 1
 
-            have = set(
-                db.scalars(select(OfferProduct.product_id).where(OfferProduct.offer_id == offer.id)).all()
-            )
-            # rows added for this offer earlier in the same transaction are not
-            # flushed yet, so fold them in by hand
-            have |= {op.product_id for op in offer.products}
-            for pid in ids:
-                if pid in have:
-                    continue
-                db.add(OfferProduct(offer_id=offer.id, product_id=pid))
-                have.add(pid)
-                linked += 1
+            have = set(offer.product_ids)
+            missing = [pid for pid in ids if pid not in have]
+            if missing:
+                offer.product_ids = list(offer.product_ids) + missing
+                offer.save()
+                linked += len(missing)
 
-            # SessionLocal sets autoflush=False, so the new rows must be flushed
-            # before the next store looks for an unused offer instance.
-            db.flush()
-
-    db.flush()
     return created, linked
 
 
-def report(db: Session) -> dict:
-    def count(model) -> int:
-        return db.scalar(select(func.count()).select_from(model)) or 0
-
-    stores = db.scalar(select(func.count()).select_from(Store)) or 0
+def report(db: Database) -> dict:
+    stores = Store.objects.count()
     empty = []
-    for store in db.scalars(select(Store)).all():
-        n = db.scalar(
-            select(func.count()).select_from(Product).where(Product.supermarket_id == store.id)
-        ) or 0
+    for store in Store.objects:
+        n = Product.objects(supermarket_id=store.id).count()
         if n == 0:
             empty.append(store.code)
 
-    orphan_offers = 0
-    for offer in db.scalars(select(Offer)).all():
-        n = db.scalar(
-            select(func.count()).select_from(OfferProduct).where(OfferProduct.offer_id == offer.id)
-        ) or 0
-        if n == 0:
-            orphan_offers += 1
+    offers = list(Offer.objects.only("product_ids"))
+    offer_links = sum(len(o.product_ids) for o in offers)
+    orphan_offers = sum(1 for o in offers if not o.product_ids)
 
     return {
         "stores": stores,
-        "branches": count(Branch),
-        "products": count(Product),
-        "branch_products": count(BranchProduct),
-        "offers": count(Offer),
-        "offer_links": count(OfferProduct),
+        "branches": Branch.objects.count(),
+        "products": Product.objects.count(),
+        "branch_products": BranchProduct.objects.count(),
+        "offers": len(offers),
+        "offer_links": offer_links,
         "stores_without_products": empty,
         "offers_without_products": orphan_offers,
     }
@@ -267,55 +224,48 @@ def main() -> int:
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-    db = SessionLocal()
-    try:
-        before = report(db)
-        print("BEFORE")
-        for k, v in before.items():
-            print(f"  {k:26} {v}")
+    db = connect_db()
+    before = report(db)
+    print("BEFORE")
+    for k, v in before.items():
+        print(f"  {k:26} {v}")
 
-        if before["stores"] == 0:
-            print("\nNo stores found. Run `python -m app.seed` first to create the store network.")
-            return 1
+    if before["stores"] == 0:
+        print("\nNo stores found. Run `python -m app.seed` first to create the store network.")
+        return 1
 
-        if not args.apply:
-            todo = len(before["stores_without_products"])
-            print(f"\nDry run. {todo} store(s) have no products, "
-                  f"{before['offers_without_products']} offer(s) have no products linked.")
-            print("Re-run with --apply to populate the catalogue.")
-            return 0
-
-        total_products = 0
-        for brand_index, (_name, code, *_rest) in enumerate(SUPERMARKETS, start=1):
-            store = db.scalars(select(Store).where(Store.code == code)).first()
-            if store is None:
-                log.warning("store %s missing, skipping", code)
-                continue
-            factor = _rest[-1]
-            branches = store_branches(db, store.id)
-            total_products += add_products(db, store, branches, brand_index, factor)
-
-        offers_created, links_created = link_offers(db)
-        db.commit()
-
-        after = report(db)
-        print("\nAPPLIED")
-        print(f"  products created           {total_products}")
-        print(f"  offers created            {offers_created}")
-        print(f"  offer links created       {links_created}")
-        print("\nAFTER")
-        for k, v in after.items():
-            print(f"  {k:26} {v}")
-
-        if after["products"] and not after["stores_without_products"]:
-            print("\nCatalogue loaded. Restart the server, then regenerate /barcodes.html:")
-            print("  python -m scripts.make_barcode_sheet")
+    if not args.apply:
+        todo = len(before["stores_without_products"])
+        print(f"\nDry run. {todo} store(s) have no products, "
+              f"{before['offers_without_products']} offer(s) have no products linked.")
+        print("Re-run with --apply to populate the catalogue.")
         return 0
-    except Exception:
-        db.rollback()
-        raise
-    finally:
-        db.close()
+
+    total_products = 0
+    for brand_index, (_name, code, *_rest) in enumerate(SUPERMARKETS, start=1):
+        store = Store.objects(code=code).first()
+        if store is None:
+            log.warning("store %s missing, skipping", code)
+            continue
+        factor = _rest[-1]
+        branches = store_branches(db, store.id)
+        total_products += add_products(db, store, branches, brand_index, factor)
+
+    offers_created, links_created = link_offers(db)
+
+    after = report(db)
+    print("\nAPPLIED")
+    print(f"  products created           {total_products}")
+    print(f"  offers created            {offers_created}")
+    print(f"  offer links created       {links_created}")
+    print("\nAFTER")
+    for k, v in after.items():
+        print(f"  {k:26} {v}")
+
+    if after["products"] and not after["stores_without_products"]:
+        print("\nCatalogue loaded. Restart the server, then regenerate /barcodes.html:")
+        print("  python -m scripts.make_barcode_sheet")
+    return 0
 
 
 if __name__ == "__main__":
