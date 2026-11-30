@@ -32,8 +32,12 @@ service and no CORS setup.
 ## 2. Deploy the app - Render (free web service)
 
 1. Push this folder to a GitHub repository.
-2. In Render: **New -> Web Service -> Connect repo**.
-3. Fill in:
+2. **Fast path**: in Render: **New -> Blueprint -> Connect repo**. The repo's
+   `render.yaml` defines the service, health check and env vars - you only
+   paste the three values it prompts for (`MONGODB_URI`, `PUBLIC_BASE_URL`,
+   `CORS_ORIGINS`).
+
+   **Manual path**: **New -> Web Service -> Connect repo** and fill in:
 
    | Field | Value |
    |---|---|
@@ -42,9 +46,9 @@ service and no CORS setup.
    | Start command | `uvicorn app.main:app --host 0.0.0.0 --port $PORT` |
    | Health check path | `/health` |
 
-4. Add the environment variables from section 4, then **Create Web Service**.
-5. When the first build finishes you get a URL like `https://scan2go.onrender.com`.
-6. Open `/api/version` once. If you get a JSON version, the API is up.
+3. Add the environment variables from section 4, then **Create Web Service**.
+4. When the first build finishes you get a URL like `https://scan2go.onrender.com`.
+5. Open `/api/version` once. If you get a JSON version, the API is up.
 
 MongoDB is the only thing that survives restarts. Because the seed data lives in
 MongoDB, deploys keep your catalogue.
@@ -56,12 +60,15 @@ MongoDB, deploys keep your catalogue.
 After the first deploy, open the Render **Shell** tab and run:
 
 ```bash
-python -m app.seed
+python -m app.seed --demo
 ```
 
-`app.seed` only inserts when the catalogue is empty, so it is safe to re-run.
-Collections and indexes are created automatically at startup - there are no
-migrations to run.
+`--demo` creates the full demo world: supermarket brands, branches, products,
+offers and the demo logins (password `scan2go123`, e.g.
+`customer@scan2go.test`). Drop the flag for an admin-only, production-like
+database. Seeding only inserts into an empty catalogue, so it is safe to
+re-run. Collections and indexes are created automatically at startup - there
+are no migrations to run.
 
 ---
 

@@ -1,0 +1,33 @@
+# Render blueprint: pushes of this file create/update the service automatically.
+# First deploy setup: New -> Blueprint -> connect this repo.
+services:
+  - type: web
+    name: quickcart
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: MONGODB_URI
+        sync: false # paste the MongoDB Atlas connection string (dashboard prompt)
+      - key: MONGODB_DB
+        value: quickcart
+      - key: PUBLIC_BASE_URL
+        sync: false # e.g. https://quickcart.onrender.com — your free URL
+      - key: CORS_ORIGINS
+        sync: false # same value as PUBLIC_BASE_URL
+      - key: SEED_ON_STARTUP
+        value: "true"
+      - key: PAYMENT_GATEWAY
+        value: simulated
+      - key: RAZORPAY_KEY_ID
+        value: ""
+      - key: RAZORPAY_KEY_SECRET
+        value: ""
+      - key: RAZORPAY_WEBHOOK_SECRET
+        value: ""
