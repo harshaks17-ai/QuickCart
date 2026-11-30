@@ -2,41 +2,74 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
-from sqlalchemy import create_engine, event
-from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session, sessionmaker
+import mongoengine
+from pymongo.database import Database
 
 from app.core.config import settings
 
-connect_args: dict = {}
-engine_kwargs: dict = {"pool_pre_ping": True, "future": True}
-
-if settings.is_sqlite:
-    connect_args["check_same_thread"] = False
-    if ":memory:" not in settings.database_url:
-        engine_kwargs["poolclass"] = __import__("sqlalchemy.pool", fromlist=["StaticPool"]).QueuePool
-
-engine: Engine = create_engine(settings.database_url, connect_args=connect_args, **engine_kwargs)
+_connected = False
+_active_name: str | None = None
 
 
-if settings.is_sqlite:
+def connect_db(db_name: str | None = None) -> Database:
+    """Open the MongoDB connection (idempotent) and return the Database handle.
 
-    @event.listens_for(engine, "connect")
-    def _sqlite_pragmas(dbapi_connection, _record) -> None:  # pragma: no cover - driver hook
-        cur = dbapi_connection.cursor()
-        cur.execute("PRAGMA foreign_keys=ON")
-        cur.execute("PRAGMA journal_mode=WAL")
-        cur.execute("PRAGMA synchronous=NORMAL")
-        cur.execute("PRAGMA busy_timeout=8000")
-        cur.close()
+    The FIRST call decides the database name — later calls (and the FastAPI
+    dependency) reuse it, so a test suite can connect to `quickcart_test`
+    before the app ever touches the real `quickcart` database.
+    """
+    global _connected, _active_name
+    if _connected and _active_name:
+        return mongoengine.get_connection()[_active_name]
+    # the first call decides for the whole process — even across a
+    # disconnect/reconnect cycle (TestClient lifespans close the client)
+    name = db_name or _active_name or settings.mongodb_db
+    mongoengine.connect(
+        db=name,
+        host=settings.mongodb_uri,
+        alias="default",
+        uuidRepresentation="standard",
+    )
+    _connected = True
+    _active_name = name
+    return mongoengine.get_connection()[name]
 
 
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+def active_db_name() -> str:
+    """Name of the database the connection is currently attached to."""
+    return _active_name or settings.mongodb_db
 
 
-def get_db() -> Iterator[Session]:
-    db = SessionLocal()
+def disconnect_db() -> None:
+    global _connected
+    if _connected:
+        mongoengine.disconnect(alias="default")
+        _connected = False
+    # _active_name is deliberately kept: the database decision is process-wide
+
+
+def ensure_indexes() -> None:
+    """Create every collection index defined in the models."""
+    from mongoengine.base.common import _document_registry
+
+    from app import models  # noqa: F401  (import registers all Document classes)
+
+    # embedded documents share the registry but have no collection/indexes,
+    # and abstract bases (BaseDocument) never materialise either
+    for cls in list(_document_registry.values()):
+        if issubclass(cls, mongoengine.Document) and not cls._meta.get("abstract"):
+            cls.ensure_indexes()
+
+
+def get_db() -> Iterator[Database]:
+    """FastAPI dependency: the raw pymongo Database (for aggregations)."""
+    yield connect_db()
+
+
+def ping_db() -> bool:
+    """Cheap health probe: is mongod answering?"""
     try:
-        yield db
-    finally:
-        db.close()
+        connect_db().client.admin.command("ping")
+        return True
+    except Exception:  # noqa: BLE001 - health endpoint swallows everything
+        return False

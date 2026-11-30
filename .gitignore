@@ -8,7 +8,6 @@ venv/
 *.db-shm
 *.sqlite3
 .pytest_cache/
-.alembic/versions/__pycache__/
 storage/bills/
 storage/tmp/
 node_modules/

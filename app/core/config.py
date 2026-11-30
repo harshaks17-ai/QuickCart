@@ -23,7 +23,9 @@ class Settings(BaseSettings):
     debug: bool = False
     public_base_url: str = "http://localhost:8000"
 
-    database_url: str = f"sqlite:///{(BASE_DIR / 'scan2go.db').as_posix()}"
+    # MongoDB: the whole document store lives behind these two settings.
+    mongodb_uri: str = "mongodb://localhost:27017"
+    mongodb_db: str = "quickcart"
 
     secret_key: str = "dev-only-insecure-key-change-me"
     jwt_algorithm: str = "HS256"
@@ -60,27 +62,17 @@ class Settings(BaseSettings):
     def apple_enabled(self) -> bool:
         return bool(self.apple_client_id)
 
-    @field_validator("database_url")
+    @field_validator("mongodb_uri")
     @classmethod
-    def _norm_db_url(cls, v: str) -> str:
+    def _norm_mongo_uri(cls, v: str) -> str:
         v = v.strip()
-        if v.startswith("sqlite:///"):
-            raw = v[len("sqlite:///"):]
-            if raw and raw != ":memory:":
-                p = Path(raw)
-                if not p.is_absolute():
-                    p = BASE_DIR / raw
-                p.parent.mkdir(parents=True, exist_ok=True)
-                return f"sqlite:///{p.as_posix()}"
-        return v
+        if "://" not in v:
+            v = f"mongodb://{v}"
+        return v.rstrip("/")
 
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
-
-    @property
-    def is_sqlite(self) -> bool:
-        return self.database_url.startswith("sqlite")
 
     @property
     def razorpay_enabled(self) -> bool:
