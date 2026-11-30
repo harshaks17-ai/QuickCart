@@ -3,10 +3,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from fastapi import APIRouter
-from sqlalchemy import text
 
 from app.core.config import settings
-from app.db.session import engine
+from app.db.session import ping_db
 from app.version import __version__
 
 router = APIRouter(tags=["health"])
@@ -15,12 +14,7 @@ router = APIRouter(tags=["health"])
 @router.get("/health")
 def health() -> dict:
     started = datetime.now(timezone.utc)
-    try:
-        with engine.connect() as conn:
-            conn.execute(text("SELECT 1"))
-        db_ok = True
-    except Exception:
-        db_ok = False
+    db_ok = ping_db()
     return {
         "status": "ok" if db_ok else "degraded",
         "service": settings.app_name,

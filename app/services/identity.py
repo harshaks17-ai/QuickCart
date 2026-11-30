@@ -16,9 +16,8 @@ import urllib.request
 from datetime import timedelta
 
 import jwt
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from mongoengine import NotUniqueError
+from pymongo.database import Database
 
 from app.core.config import settings
 from app.core.errors import AppError, Conflict, NotFound, Unauthorized
@@ -45,29 +44,24 @@ def hash_otp(code: str, phone: str) -> str:
     return hmac.new(settings.secret_key.encode(), f"{phone}:{code}".encode(), hashlib.sha256).hexdigest()
 
 
-def request_otp(db: Session, phone: str, purpose: str = "login") -> dict:
+def request_otp(db: Database, phone: str, purpose: str = "login") -> dict:
     """Issue a 6 digit OTP. In development the code is returned so it can be tested."""
-    recent = db.scalars(
-        select(OtpRequest).where(
-            OtpRequest.phone == phone,
-            OtpRequest.purpose == purpose,
-            OtpRequest.consumed_at.is_(None),
-        )
-    ).all()
+    recent = OtpRequest.objects(
+        phone=phone,
+        purpose=purpose,
+        consumed_at=None,
+    )
     for row in recent:
         if row.expires_at > utcnow() and row.created_at > utcnow() - timedelta(seconds=45):
             raise Conflict("Please wait before asking for another code.", code="otp_throttled")
 
     code = f"{secrets.randbelow(1000000):06d}"
-    db.add(
-        OtpRequest(
-            phone=phone,
-            code_hash=hash_otp(code, phone),
-            purpose=purpose,
-            expires_at=utcnow() + timedelta(minutes=OTP_TTL_MINUTES),
-        )
-    )
-    db.commit()
+    OtpRequest(
+        phone=phone,
+        code_hash=hash_otp(code, phone),
+        purpose=purpose,
+        expires_at=utcnow() + timedelta(minutes=OTP_TTL_MINUTES),
+    ).save()
     dev_code = code if settings.environment != "production" else None
     log.info("otp issued for %s (%s)", phone, "dev" if dev_code else "production")
     return {
@@ -78,28 +72,26 @@ def request_otp(db: Session, phone: str, purpose: str = "login") -> dict:
     }
 
 
-def verify_otp(db: Session, phone: str, code: str, purpose: str = "login") -> User:
-    rows = db.scalars(
-        select(OtpRequest)
-        .where(OtpRequest.phone == phone, OtpRequest.purpose == purpose, OtpRequest.consumed_at.is_(None))
-        .order_by(OtpRequest.created_at.desc())
-    ).all()
+def verify_otp(db: Database, phone: str, code: str, purpose: str = "login") -> User:
+    rows = OtpRequest.objects(
+        phone=phone, purpose=purpose, consumed_at=None
+    ).order_by("-created_at")
     for row in rows:
         if row.expires_at < utcnow():
             continue
         if hmac.compare_digest(row.code_hash, hash_otp(code, phone)):
             row.consumed_at = utcnow()
-            db.flush()
+            row.save()
             return _customer_for_phone(db, phone)
         row.attempts += 1
         if row.attempts >= OTP_MAX_ATTEMPTS:
             row.consumed_at = utcnow()
-    db.commit()
+        row.save()
     raise Unauthorized("That code is wrong or has expired.", code="otp_invalid")
 
 
-def _customer_for_phone(db: Session, phone: str) -> User:
-    user = db.scalars(select(User).where(User.phone == phone)).first()
+def _customer_for_phone(db: Database, phone: str) -> User:
+    user = User.objects(phone=phone).first()
     if user is not None:
         if not user.is_active:
             raise Unauthorized("This account has been deactivated.", code="account_disabled")
@@ -111,12 +103,10 @@ def _customer_for_phone(db: Session, phone: str) -> User:
         password_hash=hashlib.sha256(secrets.token_bytes(32)).hexdigest(),
         is_active=True,
     )
-    db.add(user)
     try:
-        db.flush()
-    except IntegrityError:
-        db.rollback()
-        user = db.scalars(select(User).where(User.phone == phone)).first()
+        user.save()
+    except NotUniqueError:
+        user = User.objects(phone=phone).first()
         if user is None:
             raise Conflict("Could not create the account. Try again.", code="account_create_failed")
     return user
@@ -191,7 +181,7 @@ def _verify_apple(id_token: str) -> dict:
     }
 
 
-def login_with_provider(db: Session, provider: str, id_token: str) -> User:
+def login_with_provider(db: Database, provider: str, id_token: str) -> User:
     provider = provider.lower()
     if provider == "google":
         claims = _verify_google(id_token)
@@ -200,22 +190,20 @@ def login_with_provider(db: Session, provider: str, id_token: str) -> User:
     else:
         raise NotFound("Unknown sign-in provider.", code="provider_unknown")
 
-    identity = db.scalars(
-        select(OAuthIdentity).where(
-            OAuthIdentity.provider == provider, OAuthIdentity.subject == claims["subject"]
-        )
+    identity = OAuthIdentity.objects(
+        provider=provider, subject=claims["subject"]
     ).first()
     if identity is not None:
-        user = db.get(User, identity.user_id)
+        user = User.objects(id=identity.user_id).first()
         if user is None or not user.is_active:
             raise Unauthorized("This account has been deactivated.", code="account_disabled")
         identity.email = claims.get("email") or identity.email
         identity.display_name = claims.get("name") or identity.display_name
-        db.flush()
+        identity.save()
         return user
 
     email = claims.get("email")
-    user = db.scalars(select(User).where(User.email == email)).first() if email else None
+    user = User.objects(email=email).first() if email else None
     if user is None:
         user = User(
             role=UserRole.CUSTOMER,
@@ -225,30 +213,24 @@ def login_with_provider(db: Session, provider: str, id_token: str) -> User:
             password_hash=hashlib.sha256(secrets.token_bytes(32)).hexdigest(),
             is_active=True,
         )
-        db.add(user)
-        db.flush()
+        user.save()
     elif not user.is_active:
         raise Unauthorized("This account has been deactivated.", code="account_disabled")
 
-    db.add(
+    try:
         OAuthIdentity(
             provider=provider,
             subject=claims["subject"],
             user_id=user.id,
             email=email,
             display_name=claims.get("name"),
-        )
-    )
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        identity = db.scalars(
-            select(OAuthIdentity).where(
-                OAuthIdentity.provider == provider, OAuthIdentity.subject == claims["subject"]
-            )
+        ).save()
+    except NotUniqueError:
+        # another request linked this identity first - follow that link instead
+        identity = OAuthIdentity.objects(
+            provider=provider, subject=claims["subject"]
         ).first()
-        user = db.get(User, identity.user_id) if identity else None
+        user = User.objects(id=identity.user_id).first() if identity else None
         if user is None:
             raise Conflict("Could not link this account. Try again.", code="link_failed")
     return user

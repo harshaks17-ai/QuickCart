@@ -5,13 +5,12 @@ import logging
 from datetime import datetime
 
 from fastapi import APIRouter, Header, Request
-from sqlalchemy import select
 
 from app.core.deps import DbSession
 from app.core.errors import Unauthorized
 from app.models.catalog import Branch
 from app.models.enums import OrderStatus, PaymentStatus
-from app.models.order import Order, Payment, WebhookEvent
+from app.models.order import Order, WebhookEvent
 from app.services import payments as gateway
 from app.services.billing import issue_bill
 from app.services.checkout import decrement_stock
@@ -45,7 +44,7 @@ async def razorpay_webhook(
     event_id = str(payload.get("event_id") or entity.get("id") or "")[:120]
 
     if event_id:
-        seen = db.scalars(select(WebhookEvent).where(WebhookEvent.event_id == event_id)).first()
+        seen = WebhookEvent.objects(event_id=event_id).first()
         if seen is not None:
             return {"ok": True, "duplicate": True}
 
@@ -54,33 +53,32 @@ async def razorpay_webhook(
         _apply_capture(db, str(gateway_order_id), entity, event)
 
     if event_id:
-        db.add(
-            WebhookEvent(
-                event_id=event_id,
-                event_type=event,
-                payload=payload,
-                processed_at=datetime.utcnow(),
-                result="ok",
-            )
-        )
-    db.commit()
+        WebhookEvent(
+            event_id=event_id,
+            event_type=event,
+            payload=payload,
+            processed_at=datetime.utcnow(),
+            result="ok",
+        ).save()
     return {"ok": True}
 
 
 def _apply_capture(db, gateway_order_id: str, entity: dict, event: str) -> None:
-    payment = db.scalars(
-        select(Payment).where(Payment.gateway_order_id == gateway_order_id)
-    ).first()
+    order = Order.objects(payments__gateway_order_id=gateway_order_id).first()
+    payment = None
+    if order is not None:
+        payment = next(
+            (p for p in order.payments if p.gateway_order_id == gateway_order_id), None
+        )
     if payment is None:
         log.info("webhook %s for unknown order %s", event, gateway_order_id)
         return
-    order = db.get(Order, payment.order_id)
-    if order is None or order.status in (OrderStatus.PAID, OrderStatus.COMPLETED, OrderStatus.CANCELLED):
+    if order.status in (OrderStatus.PAID, OrderStatus.COMPLETED, OrderStatus.CANCELLED):
         return
     if int(entity.get("amount", 0) or 0) != payment.amount_paise:
         payment.last_error = "Webhook amount mismatch"
         payment.status = PaymentStatus.FAILED
-        db.flush()
+        order.save()
         return
 
     decrement_stock(db, order, None)
@@ -91,11 +89,10 @@ def _apply_capture(db, gateway_order_id: str, entity: dict, event: str) -> None:
     payment.last_error = None
     order.status = OrderStatus.PAID
     order.paid_at = datetime.utcnow()
-    db.flush()
 
-    branch = db.get(Branch, order.branch_id)
+    branch = Branch.objects(id=order.branch_id).first()
     if branch is not None:
         issue_bill(db, order, branch)
     issue_exit_token(db, order)
-    db.flush()
+    order.save()
     log.info("webhook %s confirmed order %s", event, order.order_no)

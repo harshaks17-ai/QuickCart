@@ -3,8 +3,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 
-from sqlalchemy import select, update
-from sqlalchemy.orm import Session
+from pymongo.database import Database
 
 from app.core.errors import Conflict, NotFound, OutOfStock, PaymentError
 from app.core.security import utcnow
@@ -18,7 +17,7 @@ from app.models.enums import (
     StockReason,
     UserRole,
 )
-from app.models.order import Order, OrderItem, Payment
+from app.models.order import BillCounter, Order, OrderItem, Payment
 from app.models.user import User
 from app.schemas.order import GatewayOrderOut
 from app.schemas.shop import GstSlabOut
@@ -30,30 +29,17 @@ from app.services.exits import exit_code_for, issue_exit_token
 log = logging.getLogger("scan2go.checkout")
 
 
-def _next_order_no(db: Session, branch: Branch) -> str:
-    from app.models.order import BillCounter
-
-    row = db.get(BillCounter, f"ord-{branch.id}")
-    if row is None:
-        db.add(BillCounter(branch_id=f"ord-{branch.id}", seq=1))
-        db.flush()
-        seq = 1
-    else:
-        seq = db.execute(
-            update(BillCounter)
-            .where(BillCounter.branch_id == f"ord-{branch.id}")
-            .values(seq=BillCounter.seq + 1)
-            .returning(BillCounter.seq)
-        ).scalar_one()
+def _next_order_no(db: Database, branch: Branch) -> str:
+    seq = BillCounter.next_seq(f"ord-{branch.id}")
     return f"{branch.code}-O{seq:06d}"
 
 
-def existing_order_for_cart(db: Session, cart: Cart) -> Order | None:
-    return db.scalars(select(Order).where(Order.cart_id == cart.id)).first()
+def existing_order_for_cart(db: Database, cart: Cart) -> Order | None:
+    return Order.objects(cart_id=cart.id).first()
 
 
-def create_order(db: Session, user: User, branch: Branch, cart: Cart, mode: PaymentMode, key: str) -> Order:
-    existing = db.scalars(select(Order).where(Order.checkout_key == key)).first()
+def create_order(db: Database, user: User, branch: Branch, cart: Cart, mode: PaymentMode, key: str) -> Order:
+    existing = Order.objects(checkout_key=key).first()
     if existing is not None:
         return existing
     existing = existing_order_for_cart(db, cart)
@@ -101,14 +87,11 @@ def create_order(db: Session, user: User, branch: Branch, cart: Cart, mode: Paym
         placed_at=utcnow(),
         checkout_key=key,
     )
-    db.add(order)
-    db.flush()
 
     for priced in totals.lines:
         ln = priced.line
-        db.add(
+        order.items.append(
             OrderItem(
-                order_id=order.id,
                 product_id=ln.product_id,
                 name=ln.name,
                 barcode=ln.barcode,
@@ -126,13 +109,14 @@ def create_order(db: Session, user: User, branch: Branch, cart: Cart, mode: Paym
                 offer_tags=priced.offer_tags,
             )
         )
+    order.save()
 
     cart.status = CartStatus.CONVERTED
-    db.flush()
+    cart.save()
     return order
 
 
-def snapshot_order_names(db: Session, order: Order) -> None:
+def snapshot_order_names(db: Database, order: Order) -> None:
     """Copy brand and HSN onto the line from the catalogue.
 
     Lines whose product has since been removed keep whatever was snapshotted at
@@ -143,19 +127,24 @@ def snapshot_order_names(db: Session, order: Order) -> None:
     ids = [i.product_id for i in order.items if i.product_id]
     if not ids:
         return
-    products = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_(ids))).all()}
+    products = {p.id: p for p in Product.objects(id__in=ids)}
     for item in order.items:
         p = products.get(item.product_id) if item.product_id else None
         if p is not None:
             item.brand = p.brand
             item.hsn_code = p.hsn_code
-    db.flush()
+    order.save()
 
 
-def start_online_payment(db: Session, order: Order, branch: Branch) -> GatewayOrderOut:
-    payment = db.scalars(
-        select(Payment).where(Payment.order_id == order.id).order_by(Payment.created_at.desc())
-    ).first()
+def _latest_payment(order: Order) -> Payment | None:
+    dated = [p for p in order.payments if p.created_at is not None]
+    if not dated:
+        return order.payments[-1] if order.payments else None
+    return max(dated, key=lambda p: p.created_at)
+
+
+def start_online_payment(db: Database, order: Order, branch: Branch) -> GatewayOrderOut:
+    payment = _latest_payment(order)
     if payment is not None:
         return GatewayOrderOut(
             order_id=order.id,
@@ -188,9 +177,8 @@ def start_online_payment(db: Session, order: Order, branch: Branch) -> GatewayOr
             "created_at": datetime.utcnow().isoformat(),
         },
     )
-    db.add(payment)
-    db.flush()
-    db.refresh(order)
+    order.payments.append(payment)
+    order.save()
     return GatewayOrderOut(
         order_id=order.id,
         order_no=order.order_no,
@@ -212,46 +200,38 @@ def payment_secret(order: Order, payment: Payment) -> str:
     return settings.razorpay_key_secret
 
 
-def decrement_stock(db: Session, order: Order, actor_id: str | None) -> None:
+def decrement_stock(db: Database, order: Order, actor_id: str | None) -> None:
     from app.models.catalog import StockMovement
 
     for item in order.items:
-        result = db.execute(
-            update(BranchProduct)
-            .where(
-                BranchProduct.branch_id == order.branch_id,
-                BranchProduct.product_id == item.product_id,
-                BranchProduct.stock_qty >= item.qty,
-            )
-            .values(stock_qty=BranchProduct.stock_qty - item.qty)
-        )
-        if result.rowcount != 1:
+        # atomic conditional decrement: fails if stock would go negative
+        updated = BranchProduct.objects(
+            branch_id=order.branch_id,
+            product_id=item.product_id,
+            stock_qty__gte=item.qty,
+        ).update_one(dec__stock_qty=item.qty)
+        if not updated:
             raise OutOfStock(
                 f"{item.name} just went out of stock. Payment not completed.", code="stock_gone"
             )
-        remaining = db.execute(
-            select(BranchProduct.stock_qty).where(
-                BranchProduct.branch_id == order.branch_id,
-                BranchProduct.product_id == item.product_id,
-            )
-        ).scalar_one()
-        db.add(
-            StockMovement(
-                branch_id=order.branch_id,
-                product_id=item.product_id,
-                delta=-item.qty,
-                balance_after=int(remaining or 0),
-                reason=StockReason.SALE,
-                ref_order_id=order.id,
-                actor_id=actor_id,
-                note=f"Order {order.order_no}",
-            )
-        )
-    db.flush()
+        row = BranchProduct.objects(
+            branch_id=order.branch_id, product_id=item.product_id
+        ).only("stock_qty").first()
+        remaining = int(row.stock_qty) if row is not None else 0
+        StockMovement(
+            branch_id=order.branch_id,
+            product_id=item.product_id,
+            delta=-item.qty,
+            balance_after=remaining,
+            reason=StockReason.SALE,
+            ref_order_id=order.id,
+            actor_id=actor_id,
+            note=f"Order {order.order_no}",
+        ).save()
 
 
 def confirm_payment(
-    db: Session,
+    db: Database,
     order: Order,
     payment: Payment,
     *,
@@ -262,7 +242,7 @@ def confirm_payment(
 ) -> Order:
     if order.status in (OrderStatus.PAID, OrderStatus.COMPLETED):
         _sync_payment(payment, gateway_payment_id, method, PaymentStatus.VERIFIED)
-        db.flush()
+        order.save()
         return order
     if order.status is OrderStatus.CANCELLED:
         raise Conflict("This order was cancelled.", code="order_cancelled")
@@ -272,7 +252,7 @@ def confirm_payment(
         payment.status = PaymentStatus.FAILED
         payment.last_error = "Signature mismatch"
         payment.attempts += 1
-        db.flush()
+        order.save()
         raise PaymentError("Payment signature verification failed.", code="signature_invalid")
 
     if gateway_payment_id and payment.gateway_payment_id not in (None, gateway_payment_id):
@@ -284,7 +264,7 @@ def confirm_payment(
             payment.status = PaymentStatus.ATTEMPTED
             payment.attempts += 1
             payment.last_error = "Gateway has not captured this payment yet"
-            db.flush()
+            order.save()
             raise PaymentError("Payment not captured yet. It will be confirmed automatically.", code="payment_pending")
 
     decrement_stock(db, order, order.user_id)
@@ -294,14 +274,13 @@ def confirm_payment(
     payment.last_error = None
     order.status = OrderStatus.PAID
     order.paid_at = utcnow()
-    db.flush()
 
-    branch = db.get(Branch, order.branch_id)
+    branch = Branch.objects(id=order.branch_id).first()
     snapshot_order_names(db, order)
     if branch is not None:
         issue_bill(db, order, branch)
     issue_exit_token(db, order)
-    db.flush()
+    order.save()
     log.info("order %s paid via %s (verified by %s)", order.order_no, payment.gateway, verified_by)
     return order
 
@@ -318,7 +297,7 @@ def _sync_payment(
     payment.gateway_payload = {**(payment.gateway_payload or {}), "last_status": db_status.value}
 
 
-def mark_cash_paid(db: Session, order: Order, staff: User, note: str | None = None) -> Order:
+def mark_cash_paid(db: Database, order: Order, staff: User, note: str | None = None) -> Order:
     if order.payment_mode is not PaymentMode.CASH:
         raise Conflict("This is an online order.", code="not_cash_order")
     if order.status is OrderStatus.PAID:
@@ -329,53 +308,46 @@ def mark_cash_paid(db: Session, order: Order, staff: User, note: str | None = No
     decrement_stock(db, order, staff.id)
     order.status = OrderStatus.PAID
     order.paid_at = utcnow()
-    db.flush()
 
-    branch = db.get(Branch, order.branch_id)
+    branch = Branch.objects(id=order.branch_id).first()
     snapshot_order_names(db, order)
     if branch is not None:
         issue_bill(db, order, branch)
     issue_exit_token(db, order)
-    db.flush()
+    order.save()
     log.info("cash order %s confirmed by %s (%s)", order.order_no, staff.id, note or "-")
     return order
 
 
-def pending_payment_for(db: Session, gateway_order_id: str) -> tuple[Order, Payment] | None:
-    payment = db.scalars(
-        select(Payment).where(Payment.gateway_order_id == gateway_order_id)
-    ).first()
-    if payment is None:
-        return None
-    order = db.get(Order, payment.order_id)
+def pending_payment_for(db: Database, gateway_order_id: str) -> tuple[Order, Payment] | None:
+    order = Order.objects(payments__gateway_order_id=gateway_order_id).first()
     if order is None:
+        return None
+    payment = next(
+        (p for p in order.payments if p.gateway_order_id == gateway_order_id), None
+    )
+    if payment is None:
         return None
     return order, payment
 
 
-def customer_orders(db: Session, user_id: str, limit: int = 30, offset: int = 0) -> list[Order]:
+def customer_orders(db: Database, user_id: str, limit: int = 30, offset: int = 0) -> list[Order]:
     return list(
-        db.scalars(
-            select(Order)
-            .where(Order.user_id == user_id)
-            .order_by(Order.placed_at.desc())
-            .limit(limit)
-            .offset(offset)
-        ).all()
+        Order.objects(user_id=user_id).order_by("-placed_at")[offset : offset + limit]
     )
 
 
 def branch_orders(
-    db: Session, branch_id: str, status: str | None = None, limit: int = 50, offset: int = 0
+    db: Database, branch_id: str, status: str | None = None, limit: int = 50, offset: int = 0
 ) -> list[Order]:
-    stmt = select(Order).where(Order.branch_id == branch_id)
+    qs = Order.objects(branch_id=branch_id)
     if status:
-        stmt = stmt.where(Order.status == OrderStatus(status))
-    return list(db.scalars(stmt.order_by(Order.placed_at.desc()).limit(limit).offset(offset)).all())
+        qs = qs.filter(status=OrderStatus(status))
+    return list(qs.order_by("-placed_at")[offset : offset + limit])
 
 
-def order_by_no(db: Session, order_no: str, branch_id: str | None = None) -> Order:
-    order = db.scalars(select(Order).where(Order.order_no == order_no)).first()
+def order_by_no(db: Database, order_no: str, branch_id: str | None = None) -> Order:
+    order = Order.objects(order_no=order_no).first()
     if order is None:
         raise NotFound("Order not found.", code="order_missing")
     if branch_id is not None and order.branch_id != branch_id:
@@ -383,11 +355,11 @@ def order_by_no(db: Session, order_no: str, branch_id: str | None = None) -> Ord
     return order
 
 
-def branch_and_store(db: Session, branch_id: str) -> tuple[Branch, Store]:
-    branch = db.get(Branch, branch_id)
+def branch_and_store(db: Database, branch_id: str) -> tuple[Branch, Store]:
+    branch = Branch.objects(id=branch_id).first()
     if branch is None:
         raise NotFound("Branch not found.", code="branch_missing")
-    store = db.get(Store, branch.store_id)
+    store = Store.objects(id=branch.store_id).first()
     if store is None:
         raise NotFound("Store not found.", code="store_missing")
     return branch, store

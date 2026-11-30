@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from pymongo.database import Database
 
 from app.core.errors import Conflict, Unauthorized
 from app.core.security import (
@@ -29,25 +28,25 @@ def normalise_identifier(identifier: str) -> str:
     return digits
 
 
-def find_user(db: Session, identifier: str) -> User | None:
+def find_user(db: Database, identifier: str) -> User | None:
     ident = normalise_identifier(identifier)
     if not ident:
         return None
     if "@" in ident:
-        return db.scalars(select(User).where(User.email == ident)).first()
+        return User.objects(email=ident).first()
     if ident.isdigit():
-        return db.scalars(select(User).where(User.phone == ident[-10:])).first()
+        return User.objects(phone=ident[-10:]).first()
     return None
 
 
-def user_out(db: Session, user: User) -> UserOut:
+def user_out(db: Database, user: User) -> UserOut:
     branch_name = None
     store_name = None
     if user.branch_id:
-        branch = db.get(Branch, user.branch_id)
+        branch = Branch.objects(id=user.branch_id).first()
         if branch is not None:
             branch_name = branch.name
-            store = db.get(Store, branch.store_id)
+            store = Store.objects(id=branch.store_id).first()
             store_name = store.name if store else None
     return UserOut(
         id=user.id,
@@ -63,22 +62,20 @@ def user_out(db: Session, user: User) -> UserOut:
     )
 
 
-def issue_tokens(db: Session, user: User, user_agent: str | None = None) -> TokenResponse:
+def issue_tokens(db: Database, user: User, user_agent: str | None = None) -> TokenResponse:
     from app.core.config import settings
 
     access, access_exp, _ = create_access_token(subject=user.id, role=user.role.value)
     refresh, refresh_exp, jti = create_refresh_token(subject=user.id)
-    db.add(
-        RefreshToken(
-            user_id=user.id,
-            jti=jti,
-            expires_at=refresh_exp.replace(tzinfo=None),
-            user_agent=(user_agent or "")[:255],
-            created_at=utcnow(),
-        )
-    )
+    RefreshToken(
+        user_id=user.id,
+        jti=jti,
+        expires_at=refresh_exp.replace(tzinfo=None),
+        user_agent=(user_agent or "")[:255],
+        created_at=utcnow(),
+    ).save()
     user.last_login_at = utcnow()
-    db.flush()
+    user.save()
     return TokenResponse(
         access_token=access,
         refresh_token=refresh,
@@ -87,54 +84,53 @@ def issue_tokens(db: Session, user: User, user_agent: str | None = None) -> Toke
     )
 
 
-def rotate_refresh(db: Session, refresh_token: str, user_agent: str | None = None) -> TokenResponse:
+def rotate_refresh(db: Database, refresh_token: str, user_agent: str | None = None) -> TokenResponse:
     payload = decode_token(refresh_token, "refresh")
     jti = payload.get("jti")
-    stored = db.scalars(select(RefreshToken).where(RefreshToken.jti == jti)).first()
+    stored = RefreshToken.objects(jti=jti).first()
     if stored is None or stored.revoked_at is not None:
         raise Unauthorized("Session expired. Please sign in again.", code="refresh_invalid")
     if stored.expires_at < datetime.utcnow():
         raise Unauthorized("Session expired. Please sign in again.", code="refresh_expired")
 
-    user = db.get(User, stored.user_id)
+    user = User.objects(id=stored.user_id).first()
     if user is None:
         raise Unauthorized("Account not found.", code="user_missing")
     if not user.is_active:
         raise Unauthorized("This account has been deactivated.", code="account_disabled")
 
     stored.revoked_at = utcnow()
-    db.flush()
+    stored.save()
     return issue_tokens(db, user, user_agent)
 
 
-def revoke_refresh(db: Session, refresh_token: str | None) -> None:
+def revoke_refresh(db: Database, refresh_token: str | None) -> None:
     if not refresh_token:
         return
     try:
         payload = decode_token(refresh_token, "refresh")
     except Unauthorized:
         return
-    stored = db.scalars(select(RefreshToken).where(RefreshToken.jti == payload.get("jti"))).first()
+    stored = RefreshToken.objects(jti=payload.get("jti")).first()
     if stored is not None and stored.revoked_at is None:
         stored.revoked_at = utcnow()
-        db.flush()
+        stored.save()
 
 
-def revoke_all(db: Session, user_id: str) -> int:
-    rows = db.scalars(
-        select(RefreshToken).where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
-    ).all()
+def revoke_all(db: Database, user_id: str) -> int:
     now = utcnow()
-    for row in rows:
-        row.revoked_at = now
-    db.flush()
-    return len(rows)
+    return int(
+        RefreshToken.objects(user_id=user_id, revoked_at=None).update(
+            set__revoked_at=now
+        )
+        or 0
+    )
 
 
-def create_customer(db: Session, *, full_name: str, phone: str, email: str | None, password: str) -> User:
-    if db.scalars(select(User).where(User.phone == phone)).first():
+def create_customer(db: Database, *, full_name: str, phone: str, email: str | None, password: str) -> User:
+    if User.objects(phone=phone).first():
         raise Conflict("That mobile number is already registered.", code="phone_taken")
-    if email and db.scalars(select(User).where(User.email == email.lower())).first():
+    if email and User.objects(email=email.lower()).first():
         raise Conflict("That email is already registered.", code="email_taken")
     user = User(
         role=UserRole.CUSTOMER,
@@ -144,12 +140,11 @@ def create_customer(db: Session, *, full_name: str, phone: str, email: str | Non
         password_hash=hash_password(password),
         is_active=True,
     )
-    db.add(user)
-    db.flush()
+    user.save()
     return user
 
 
-def authenticate(db: Session, identifier: str, password: str) -> User:
+def authenticate(db: Database, identifier: str, password: str) -> User:
     user = find_user(db, identifier)
     if user is None or not verify_password(password, user.password_hash):
         raise Unauthorized("Wrong mobile number or password.", code="bad_credentials")
@@ -157,5 +152,5 @@ def authenticate(db: Session, identifier: str, password: str) -> User:
         raise Unauthorized("This account has been deactivated.", code="account_disabled")
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(password)
-        db.flush()
+        user.save()
     return user

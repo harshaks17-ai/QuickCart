@@ -18,8 +18,7 @@ from app.core.errors import (
     unhandled_error_handler,
     validation_error_handler,
 )
-from app.db.base import Base
-from app.db.session import engine
+from app.db.session import connect_db, disconnect_db, ensure_indexes
 from app.services import verify_worker
 
 logging.basicConfig(
@@ -34,6 +33,8 @@ WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings.ensure_dirs()
+    connect_db()
+    ensure_indexes()
     if settings.seed_on_startup:
         from app.seed import seed_if_empty
 
@@ -44,6 +45,7 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         await verify_worker.stop_worker(app)
+        disconnect_db()
 
 
 app = FastAPI(
@@ -155,32 +157,9 @@ if WEB_DIR.exists():
 
 
 def create_all() -> None:
-    Base.metadata.create_all(bind=engine)
-    _ensure_late_columns()
-
-
-def _ensure_late_columns() -> None:
-    """create_all never alters existing tables. Physical specs (weight,
-    manufactured date) were added after the first release, so an upgraded
-    deployment would 500 on every product read until the migration runs.
-    Add the columns idempotently instead of forcing a DB wipe."""
-    if not settings.is_sqlite:
-        return
-    from sqlalchemy import inspect, text
-
-    wanted = {
-        "products": [("weight_g", "INTEGER NOT NULL DEFAULT 0")],
-        "branch_products": [("manufactured_date", "DATETIME")],
-    }
-    inspector = inspect(engine)
-    with engine.begin() as conn:
-        for table, columns in wanted.items():
-            if not inspector.has_table(table):
-                continue
-            have = {c["name"] for c in inspector.get_columns(table)}
-            for name, ddl in columns:
-                if name not in have:
-                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+    """Connect and build every collection index (MongoDB has no schema DDL)."""
+    connect_db()
+    ensure_indexes()
 
 
 if __name__ == "__main__":  # pragma: no cover

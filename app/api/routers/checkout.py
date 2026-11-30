@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Header, Query, Request
 from fastapi.responses import Response
-from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.deps import CurrentUser, DbSession
@@ -11,6 +10,7 @@ from app.models.cart import Cart
 from app.models.catalog import Branch, Store
 from app.models.enums import CartStatus, OrderStatus, PaymentMode, PaymentStatus, UserRole
 from app.models.order import Order
+from app.models.user import User
 from app.schemas.order import (
     BillOut,
     CheckoutRequest,
@@ -39,8 +39,8 @@ def _customer(user) -> None:
 
 
 def _order_response(db, order: Order, include_code: bool = True) -> OrderOut:
-    branch = db.get(Branch, order.branch_id)
-    store = db.get(Store, branch.store_id) if branch else None
+    branch = Branch.objects(id=order.branch_id).first()
+    store = Store.objects(id=branch.store_id).first() if branch else None
     bill = order.bill
     payment = order.payments[0] if order.payments else None
     code = exit_code_for(db, order) if include_code else None
@@ -89,10 +89,8 @@ def checkout(payload: CheckoutRequest, user: CurrentUser, db: DbSession):
     _customer(user)
     mode = PaymentMode(payload.payment_mode)
 
-    replay = db.scalars(
-        select(Order).where(
-            Order.checkout_key == payload.idempotency_key, Order.user_id == user.id
-        )
+    replay = Order.objects(
+        checkout_key=payload.idempotency_key, user_id=user.id
     ).first()
     if replay is not None:
         response: dict = {"order": _order_response(db, replay).model_dump(mode="json"), "replayed": True}
@@ -106,11 +104,11 @@ def checkout(payload: CheckoutRequest, user: CurrentUser, db: DbSession):
                 )
         return response
 
-    cart = db.scalars(
-        select(Cart)
-        .where(Cart.user_id == user.id, Cart.status == CartStatus.ACTIVE)
-        .order_by(Cart.updated_at.desc())
-    ).first()
+    cart = (
+        Cart.objects(user_id=user.id, status=CartStatus.ACTIVE)
+        .order_by("-updated_at")
+        .first()
+    )
     if cart is None:
         raise NotFound("Pick your branch and add items first.", code="cart_missing")
     branch = cart_service.ensure_branch(db, cart.branch_id)
@@ -128,7 +126,6 @@ def checkout(payload: CheckoutRequest, user: CurrentUser, db: DbSession):
             response["payment"]["signature_hint"] = expected_signature(
                 gateway_out.gateway_order_id, "<payment_id>", secret
             )
-    db.commit()
     return response
 
 
@@ -150,14 +147,12 @@ def confirm_payment(payload: PaymentConfirmRequest, user: CurrentUser, db: DbSes
         signature=payload.gateway_signature,
         method=payload.method,
     )
-    db.commit()
-    db.refresh(order)
     return _order_response(db, order)
 
 
 @router.get("/checkout/status/{order_id}", response_model=PaymentStatusOut)
 def payment_status(order_id: str, user: CurrentUser, db: DbSession):
-    order = db.get(Order, order_id)
+    order = Order.objects(id=order_id).first()
     if order is None or (order.user_id != user.id and user.role is not UserRole.ADMIN):
         raise NotFound("Order not found.", code="order_missing")
     payment = order.payments[0] if order.payments else None
@@ -198,12 +193,13 @@ def my_orders(user: CurrentUser, db: DbSession, limit: int = Query(20, ge=1, le=
 
 @router.get("/orders/{order_id}", response_model=OrderDetailOut)
 def order_detail(order_id: str, user: CurrentUser, db: DbSession):
-    order = db.get(Order, order_id)
+    order = Order.objects(id=order_id).first()
     if order is None:
         raise NotFound("Order not found.", code="order_missing")
     if order.user_id != user.id and user.role is not UserRole.ADMIN:
         raise Forbidden("This order belongs to another account.", code="order_forbidden")
     base = _order_response(db, order)
+    customer = User.objects(id=order.user_id).first()
     return OrderDetailOut(
         **base.model_dump(),
         items=[
@@ -227,14 +223,14 @@ def order_detail(order_id: str, user: CurrentUser, db: DbSession):
         ],
         applied_offers=[AppliedOfferOut(**a) for a in (order.offers_summary or [])],
         gst_breakup=[GstSlabOut(**g) for g in (order.gst_breakup or [])],
-        customer_name=order.user.full_name if order.user else "Guest",
-        customer_phone=order.user.phone if order.user else None,
+        customer_name=customer.full_name if customer else "Guest",
+        customer_phone=customer.phone if customer else None,
     )
 
 
 @router.get("/orders/{order_id}/bill.pdf")
 def bill_pdf(order_id: str, user: CurrentUser, db: DbSession):
-    order = db.get(Order, order_id)
+    order = Order.objects(id=order_id).first()
     if order is None:
         raise NotFound("Order not found.", code="order_missing")
     if order.user_id != user.id and user.role not in (UserRole.ADMIN, UserRole.STORE):
@@ -248,7 +244,8 @@ def bill_pdf(order_id: str, user: CurrentUser, db: DbSession):
     # always regenerate so the bill carries the supermarket's current logo
     # and layout (cached PDFs from before did not)
     branch, store = checkout_service.branch_and_store(db, order.branch_id)
-    data = build_bill_pdf(db, order, bill, branch, store, order.user)
+    customer = User.objects(id=order.user_id).first()
+    data = build_bill_pdf(db, order, bill, branch, store, customer)
     store_pdf(bill, data)
     return Response(
         content=data,
@@ -263,7 +260,7 @@ def exit_qr_png(order_id: str, user: CurrentUser, db: DbSession):
 
     import qrcode
 
-    order = db.get(Order, order_id)
+    order = Order.objects(id=order_id).first()
     if order is None or order.user_id != user.id:
         raise NotFound("Order not found.", code="order_missing")
     token = order.exit_token
@@ -282,7 +279,7 @@ def exit_qr_png(order_id: str, user: CurrentUser, db: DbSession):
 
 @router.post("/orders/{order_id}/exit-pass", response_model=ExitTokenOut)
 def refresh_exit_pass(order_id: str, user: CurrentUser, db: DbSession):
-    order = db.get(Order, order_id)
+    order = Order.objects(id=order_id).first()
     if order is None or order.user_id != user.id:
         raise NotFound("Order not found.", code="order_missing")
     if order.status not in (OrderStatus.PAID, OrderStatus.COMPLETED):
@@ -298,7 +295,6 @@ def refresh_exit_pass(order_id: str, user: CurrentUser, db: DbSession):
                 code="exit_token_used",
             ) from exc
         raise
-    db.commit()
     token = order.exit_token
     return ExitTokenOut(
         code=code,

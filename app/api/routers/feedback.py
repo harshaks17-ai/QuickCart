@@ -4,7 +4,6 @@ from datetime import datetime
 
 from fastapi import APIRouter, Query
 from pydantic import Field
-from sqlalchemy import select
 
 from app.core.deps import CurrentUser, DbSession, admin_only
 from app.models.user import Feedback, User
@@ -32,6 +31,7 @@ class FeedbackOut(ORMBase):
 
 class FeedbackAdminOut(FeedbackOut):
     """The admin console also sees who said it."""
+
     user_name: str = ""
     user_phone: str | None = None
 
@@ -46,17 +46,13 @@ def send_feedback(payload: FeedbackIn, user: CurrentUser, db: DbSession):
         context=payload.context,
         status="new",
     )
-    db.add(row)
-    db.commit()
-    db.refresh(row)
+    row.save()
     return FeedbackOut.model_validate(row)
 
 
 @router.get("/feedback/mine", response_model=list[FeedbackOut])
 def my_feedback(user: CurrentUser, db: DbSession):
-    rows = db.scalars(
-        select(Feedback).where(Feedback.user_id == user.id).order_by(Feedback.created_at.desc()).limit(25)
-    ).all()
+    rows = Feedback.objects(user_id=user.id).order_by("-created_at").limit(25)
     return [FeedbackOut.model_validate(r) for r in rows]
 
 
@@ -69,15 +65,19 @@ def all_feedback(
     offset: int = Query(default=0, ge=0),
 ):
     admin_only(actor)
-    stmt = select(Feedback, User).join(User, Feedback.user_id == User.id).order_by(Feedback.created_at.desc())
+    qs = Feedback.objects
     if status:
-        stmt = stmt.where(Feedback.status == status)
-    rows = db.execute(stmt.limit(limit).offset(offset)).all()
+        qs = qs.filter(status=status)
+    rows = list(qs.order_by("-created_at").skip(offset).limit(limit))
+
+    user_ids = [r.user_id for r in rows]
+    users = {u.id: u for u in User.objects(id__in=user_ids)}
     out: list[FeedbackAdminOut] = []
-    for row, user in rows:
+    for row in rows:
         item = FeedbackAdminOut.model_validate(row)
-        item.user_name = user.full_name or "Customer"
-        item.user_phone = user.phone
+        user = users.get(row.user_id)
+        item.user_name = (user.full_name if user else "") or "Customer"
+        item.user_phone = user.phone if user else None
         out.append(item)
     return out
 
@@ -90,7 +90,7 @@ def update_feedback(
     actor: CurrentUser,
 ):
     admin_only(actor)
-    row = db.get(Feedback, feedback_id)
+    row = Feedback.objects(id=feedback_id).first()
     if row is None:
         from app.core.errors import NotFound
 
@@ -101,6 +101,5 @@ def update_feedback(
 
         raise ValidationFailed("Status must be new, seen or closed.")
     row.status = new_status
-    db.commit()
-    db.refresh(row)
+    row.save()
     return FeedbackOut.model_validate(row)

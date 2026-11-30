@@ -1,18 +1,18 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Sequence
 
-from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from pymongo.database import Database
 
 from app.models.catalog import Branch, BranchProduct, Product, Store
-from app.models.offer import Offer, OfferProduct
+from app.models.offer import Offer
 from app.services.pricing import OfferSpec
 
 
 def offer_to_spec(offer: Offer) -> OfferSpec:
-    ids = frozenset(op.product_id for op in (offer.products or []))
+    ids = frozenset(offer.product_ids or [])
     return OfferSpec(
         id=offer.id,
         name=offer.name,
@@ -32,34 +32,30 @@ def offer_to_spec(offer: Offer) -> OfferSpec:
     )
 
 
-def load_offers_for_branch(db: Session, branch_id: str, now: datetime | None = None) -> list[OfferSpec]:
+def load_offers_for_branch(db: Database, branch_id: str, now: datetime | None = None) -> list[OfferSpec]:
     """Live offers that actually apply at this branch: right scope, right brand."""
     now = now or datetime.utcnow()
-    rows = db.scalars(
-        select(Offer)
-        .where(Offer.is_active.is_(True))
-        .where(or_(Offer.branch_id.is_(None), Offer.branch_id == branch_id))
-        .order_by(Offer.priority, Offer.name)
-    ).all()
+    rows = list(
+        Offer.objects(is_active=True, branch_id__in=[None, branch_id]).order_by("priority", "name")
+    )
     specs = [offer_to_spec(o) for o in rows]
     specs = [s for s in specs if s.is_live(now)]
 
-    branch = db.get(Branch, branch_id)
+    branch = Branch.objects(id=branch_id).first()
     if branch is None or not specs:
         return specs
 
     all_ids = {pid for s in specs for pid in s.product_ids}
     if not all_ids:
         return []
-    owned = set(
-        db.scalars(
-            select(Product.id).where(Product.supermarket_id == branch.store_id, Product.id.in_(all_ids))
-        ).all()
-    )
+    owned = {
+        p.id
+        for p in Product.objects(supermarket_id=branch.store_id, id__in=list(all_ids)).only("id")
+    }
     return [s for s in specs if s.product_ids & owned]
 
 
-def offers_for_products(db: Session, branch_id: str, product_ids: Sequence[str]) -> list[OfferSpec]:
+def offers_for_products(db: Database, branch_id: str, product_ids: Sequence[str]) -> list[OfferSpec]:
     specs = load_offers_for_branch(db, branch_id)
     wanted = set(product_ids)
     return [s for s in specs if s.product_ids & wanted]
@@ -75,57 +71,47 @@ def describe_offer(spec: OfferSpec) -> str:
     return f"COMBO Rs.{spec.combo_price_paise / 100:.0f}"
 
 
-def get_product_by_barcode(db: Session, barcode: str) -> Product | None:
-    return db.scalars(
-        select(Product).where(Product.barcode == barcode.strip(), Product.is_active.is_(True))
-    ).first()
+def get_product_by_barcode(db: Database, barcode: str) -> Product | None:
+    return Product.objects(barcode=barcode.strip(), is_active=True).first()
 
 
-def get_branch_product(db: Session, branch_id: str, product_id: str) -> BranchProduct | None:
-    return db.scalars(
-        select(BranchProduct).where(
-            BranchProduct.branch_id == branch_id, BranchProduct.product_id == product_id
-        )
-    ).first()
+def get_branch_product(db: Database, branch_id: str, product_id: str) -> BranchProduct | None:
+    return BranchProduct.objects(branch_id=branch_id, product_id=product_id).first()
 
 
-def list_active_branches(db: Session) -> list[Branch]:
-    return list(
-        db.scalars(
-            select(Branch)
-            .join(Store, Branch.store_id == Store.id)
-            .where(Branch.is_active.is_(True), Store.is_active.is_(True))
-            .order_by(Store.name, Branch.name)
-        ).all()
-    )
+def list_active_branches(db: Database) -> list[Branch]:
+    stores = {s.id: s for s in Store.objects(is_active=True).only("id", "name")}
+    branches = [b for b in Branch.objects(is_active=True) if b.store_id in stores]
+    branches.sort(key=lambda b: (stores[b.store_id].name, b.name))
+    return branches
 
 
-def search_products(db: Session, branch_id: str, query: str, limit: int = 20) -> list[tuple[BranchProduct, Product]]:
+def search_products(
+    db: Database, branch_id: str, query: str, limit: int = 20
+) -> list[tuple[BranchProduct, Product]]:
     q = query.strip()
-    stmt = (
-        select(BranchProduct, Product)
-        .join(Product, BranchProduct.product_id == Product.id)
-        .where(
-            BranchProduct.branch_id == branch_id,
-            Product.is_active.is_(True),
-            BranchProduct.stock_qty > 0,
-        )
-        .order_by(Product.name)
-        .limit(limit)
-    )
+    rows = BranchProduct.objects(branch_id=branch_id, stock_qty__gt=0)
+    stock_by_product = {bp.product_id: bp for bp in rows}
+    if not stock_by_product:
+        return []
+
+    prods = Product.objects(is_active=True, id__in=list(stock_by_product.keys()))
     if q:
-        like = f"%{q.lower()}%"
-        stmt = stmt.where(
-            or_(
-                func.lower(Product.name).like(like),
-                func.lower(Product.brand).like(like),
-                Product.barcode.like(q),
-            )
+        pattern = re.compile(re.escape(q), re.IGNORECASE)
+        prods = prods.filter(
+            __raw__={"$or": [{"name": pattern}, {"brand": pattern}, {"barcode": q}]}
         )
-    return list(db.execute(stmt).all())
+    ordered = prods.order_by("name")
+    out: list[tuple[BranchProduct, Product]] = []
+    for p in ordered:
+        bp = stock_by_product.get(p.id)
+        if bp is not None:
+            out.append((bp, p))
+        if len(out) >= limit:
+            break
+    return out
 
 
-def offer_products(db: Session, offer_id: str) -> list[str]:
-    return list(
-        db.scalars(select(OfferProduct.product_id).where(OfferProduct.offer_id == offer_id)).all()
-    )
+def offer_products(db: Database, offer_id: str) -> list[str]:
+    offer = Offer.objects(id=offer_id).only("product_ids").first()
+    return list(offer.product_ids) if offer else []

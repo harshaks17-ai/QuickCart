@@ -4,9 +4,7 @@ import io
 from datetime import datetime
 from pathlib import Path
 
-from sqlalchemy import select, update
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from pymongo.database import Database
 
 from app.core.config import settings
 from app.models.catalog import Branch, Store
@@ -74,35 +72,14 @@ def amount_in_words(paise: int) -> str:
     return f"Rs. {words} and Paise {cents:02d} only"
 
 
-def next_bill_number(db: Session, branch: Branch) -> str:
-    counter = db.get(BillCounter, branch.id, with_for_update=False)
-    if counter is None:
-        try:
-            with db.begin_nested():
-                db.add(BillCounter(branch_id=branch.id, seq=1))
-                db.flush()
-            seq = 1
-        except IntegrityError:
-            seq = db.execute(
-                update(BillCounter)
-                .where(BillCounter.branch_id == branch.id)
-                .values(seq=BillCounter.seq + 1)
-                .returning(BillCounter.seq)
-            ).scalar_one()
-    else:
-        seq = db.execute(
-            update(BillCounter)
-            .where(BillCounter.branch_id == branch.id)
-            .values(seq=BillCounter.seq + 1)
-            .returning(BillCounter.seq)
-        ).scalar_one()
+def next_bill_number(db: Database, branch: Branch) -> str:
+    seq = BillCounter.next_seq(branch.id)
     return f"{branch.code}-{seq:06d}"
 
 
-def issue_bill(db: Session, order: Order, branch: Branch) -> Bill:
-    existing = db.scalars(select(Bill).where(Bill.order_id == order.id)).first()
-    if existing is not None:
-        return existing
+def issue_bill(db: Database, order: Order, branch: Branch) -> Bill:
+    if order.bill is not None:
+        return order.bill
     bill = Bill(
         bill_no=next_bill_number(db, branch),
         order_id=order.id,
@@ -110,8 +87,8 @@ def issue_bill(db: Session, order: Order, branch: Branch) -> Bill:
         gstin=branch.gstin,
         issued_at=datetime.utcnow(),
     )
-    db.add(bill)
-    db.flush()
+    order.bill = bill
+    order.save()
     return bill
 
 
@@ -119,7 +96,7 @@ def bill_pdf_path(bill: Bill) -> Path:
     return settings.bills_dir / f"{bill.bill_no}.pdf"
 
 
-def build_bill_pdf(db: Session, order: Order, bill: Bill, branch: Branch, store: Store, user: User) -> bytes:
+def build_bill_pdf(db: Database, order: Order, bill: Bill, branch: Branch, store: Store, user: User) -> bytes:
     from reportlab.graphics.barcode import createBarcodeDrawing
     from reportlab.lib import colors
     from reportlab.lib.enums import TA_CENTER, TA_RIGHT

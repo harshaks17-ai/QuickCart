@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import Depends, Request
-from sqlalchemy.orm import Session
+from pymongo.database import Database
 
 from app.core.errors import Forbidden, Unauthorized
 from app.core.security import decode_token
@@ -11,7 +11,7 @@ from app.db.session import get_db
 from app.models.enums import UserRole
 from app.models.user import User
 
-DbSession = Annotated[Session, Depends(get_db)]
+DbSession = Annotated[Database, Depends(get_db)]
 
 
 def get_current_user(request: Request, db: DbSession) -> User:
@@ -20,7 +20,7 @@ def get_current_user(request: Request, db: DbSession) -> User:
         raise Unauthorized("Sign in to continue.", code="missing_token")
     token = header.split(" ", 1)[1].strip()
     payload = decode_token(token, "access")
-    user = db.get(User, payload.get("sub"))
+    user = User.objects(id=payload.get("sub")).first()
     if user is None:
         raise Unauthorized("Account not found.", code="user_missing")
     if not user.is_active:

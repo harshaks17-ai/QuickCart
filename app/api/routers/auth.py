@@ -34,17 +34,15 @@ _otp_guard = FailGuard(8, 900)
 def _audit(db, request: Request, action: str, actor_id, target, detail=None) -> None:
     from datetime import datetime
 
-    db.add(
-        AuditLog(
-            actor_id=actor_id,
-            actor_role="customer",
-            action=action,
-            target=target,
-            detail=detail,
-            ip=client_ip(request),
-            created_at=datetime.utcnow(),
-        )
-    )
+    AuditLog(
+        actor_id=actor_id,
+        actor_role="customer",
+        action=action,
+        target=target,
+        detail=detail,
+        ip=client_ip(request),
+        created_at=datetime.utcnow(),
+    ).save()
 
 
 @router.get("/methods")
@@ -71,7 +69,6 @@ def signup(payload: SignupRequest, request: Request, db: DbSession):
     )
     _audit(db, request, "auth.signup", user.id, user.phone)
     tokens = auth_service.issue_tokens(db, user, request.headers.get("user-agent"))
-    db.commit()
     return tokens
 
 
@@ -89,7 +86,6 @@ def login(payload: LoginRequest, request: Request, db: DbSession):
     _login_guard.reset(f"login:{key}")
     _audit(db, request, "auth.login", user.id, user.role.value)
     tokens = auth_service.issue_tokens(db, user, request.headers.get("user-agent"))
-    db.commit()
     return tokens
 
 
@@ -99,7 +95,6 @@ def otp_request(payload: OtpRequestIn, request: Request, db: DbSession):
     _otp_limiter.check(f"otp:{payload.phone}")
     result = identity_service.request_otp(db, payload.phone)
     _audit(db, request, "auth.otp_request", None, payload.phone)
-    db.commit()
     return result
 
 
@@ -117,7 +112,6 @@ def otp_verify(payload: OtpVerifyIn, request: Request, db: DbSession):
     _otp_guard.reset(key)
     _audit(db, request, "auth.otp_login", user.id, payload.phone)
     tokens = auth_service.issue_tokens(db, user, request.headers.get("user-agent"))
-    db.commit()
     return tokens
 
 
@@ -128,7 +122,6 @@ def oauth_login(provider: str, payload: ProviderTokenIn, request: Request, db: D
     user = identity_service.login_with_provider(db, provider, payload.id_token)
     _audit(db, request, "auth.oauth", user.id, provider)
     tokens = auth_service.issue_tokens(db, user, request.headers.get("user-agent"))
-    db.commit()
     return tokens
 
 
@@ -148,14 +141,12 @@ def secrets_state() -> str:
 def refresh(payload: RefreshRequest, request: Request, db: DbSession):
     _limiter.check(f"refresh:{client_ip(request)}")
     tokens = auth_service.rotate_refresh(db, payload.refresh_token, request.headers.get("user-agent"))
-    db.commit()
     return tokens
 
 
 @router.post("/logout", status_code=200)
 def logout(payload: LogoutRequest, db: DbSession):
     auth_service.revoke_refresh(db, payload.refresh_token)
-    db.commit()
     return {"ok": True}
 
 

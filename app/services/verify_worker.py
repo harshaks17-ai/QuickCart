@@ -4,17 +4,15 @@ import asyncio
 import logging
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
-
 from app.core.config import settings
-from app.db.session import SessionLocal
+from app.db.base import utcnow
+from app.models.catalog import Branch
 from app.models.enums import OrderStatus, PaymentStatus
-from app.models.order import Order, Payment
+from app.models.order import Order
 from app.services import payments as gateway
+from app.services.billing import issue_bill
 from app.services.checkout import decrement_stock
 from app.services.exits import issue_exit_token
-from app.services.billing import issue_bill
-from app.models.catalog import Branch
 
 log = logging.getLogger("scan2go.verifier")
 
@@ -24,76 +22,95 @@ STALE_AFTER_SECONDS = 45
 def verify_once() -> dict:
     """One reconciliation pass. Returns a small summary dict (used by tests + /health)."""
     summary = {"checked": 0, "confirmed": 0, "failed": 0}
-    db = SessionLocal()
     try:
         cutoff = datetime.utcnow() - timedelta(seconds=STALE_AFTER_SECONDS)
-        pending = db.scalars(
-            select(Payment)
-            .where(Payment.status.in_([PaymentStatus.CREATED, PaymentStatus.ATTEMPTED]))
-            .where(Payment.updated_at <= cutoff)
-            .limit(50)
-        ).all()
+        # payments are embedded in their order: match orders holding a stale,
+        # still-unconfirmed payment, then pick the exact line(s) in Python
+        pending_orders = list(
+            Order.objects(
+                __raw__={
+                    "payments": {
+                        "$elemMatch": {
+                            "status": {
+                                "$in": [
+                                    PaymentStatus.CREATED.value,
+                                    PaymentStatus.ATTEMPTED.value,
+                                ]
+                            },
+                            "updated_at": {"$lte": cutoff},
+                        }
+                    }
+                }
+            ).limit(50)
+        )
 
-        for payment in pending:
-            summary["checked"] += 1
-            order = db.get(Order, payment.order_id)
-            if order is None or order.status in (OrderStatus.PAID, OrderStatus.COMPLETED, OrderStatus.CANCELLED):
-                continue
-            if payment.attempts >= settings.payment_verify_max_attempts:
-                payment.status = PaymentStatus.FAILED
-                payment.last_error = "No confirmation received before timeout"
-                db.flush()
-                summary["failed"] += 1
-                continue
-            if payment.gateway == "simulated":
-                payment.attempts += 1
-                payment.last_error = "Awaiting client confirmation"
-                db.flush()
-                continue
+        for order in pending_orders:
+            for payment in order.payments:
+                if payment.status not in (PaymentStatus.CREATED, PaymentStatus.ATTEMPTED):
+                    continue
+                if payment.updated_at is None or payment.updated_at > cutoff:
+                    continue
+                summary["checked"] += 1
+                if order.status in (
+                    OrderStatus.PAID,
+                    OrderStatus.COMPLETED,
+                    OrderStatus.CANCELLED,
+                ):
+                    continue
+                if payment.attempts >= settings.payment_verify_max_attempts:
+                    payment.status = PaymentStatus.FAILED
+                    payment.last_error = "No confirmation received before timeout"
+                    payment.updated_at = utcnow()
+                    order.save()
+                    summary["failed"] += 1
+                    continue
+                if payment.gateway == "simulated":
+                    payment.attempts += 1
+                    payment.last_error = "Awaiting client confirmation"
+                    payment.updated_at = utcnow()
+                    order.save()
+                    continue
 
-            remote = gateway.fetch_payment(payment.gateway_order_id)
-            if not gateway.payment_is_captured(remote):
-                payment.attempts += 1
-                payment.last_error = "Gateway status not captured yet"
-                db.flush()
-                continue
+                remote = gateway.fetch_payment(payment.gateway_order_id)
+                if not gateway.payment_is_captured(remote):
+                    payment.attempts += 1
+                    payment.last_error = "Gateway status not captured yet"
+                    payment.updated_at = utcnow()
+                    order.save()
+                    continue
 
-            remote_amount = int(remote.get("amount", 0)) if remote else 0
-            if remote_amount != payment.amount_paise:
-                payment.status = PaymentStatus.FAILED
-                payment.last_error = "Amount mismatch at gateway"
-                db.flush()
-                summary["failed"] += 1
-                continue
+                remote_amount = int(remote.get("amount", 0)) if remote else 0
+                if remote_amount != payment.amount_paise:
+                    payment.status = PaymentStatus.FAILED
+                    payment.last_error = "Amount mismatch at gateway"
+                    payment.updated_at = utcnow()
+                    order.save()
+                    summary["failed"] += 1
+                    continue
 
-            try:
-                decrement_stock(db, order, None)
-                payment.status = PaymentStatus.VERIFIED
-                payment.gateway_payment_id = remote.get("id") if remote else None
-                payment.method = (remote.get("method") or "")[:32] or None
-                payment.verified_at = datetime.utcnow()
-                payment.last_error = None
-                order.status = OrderStatus.PAID
-                order.paid_at = datetime.utcnow()
-                db.flush()
-                branch = db.get(Branch, order.branch_id)
-                if branch is not None:
-                    issue_bill(db, order, branch)
-                issue_exit_token(db, order)
-                db.commit()
-                summary["confirmed"] += 1
-                log.info("background verification confirmed order %s", order.order_no)
-            except Exception:
-                db.rollback()
-                log.exception("background verification failed for order %s", order.order_no)
-                summary["failed"] += 1
-
-        db.commit()
+                try:
+                    decrement_stock(None, order, None)
+                    payment.status = PaymentStatus.VERIFIED
+                    payment.gateway_payment_id = remote.get("id") if remote else None
+                    payment.method = (remote.get("method") or "")[:32] or None
+                    payment.verified_at = datetime.utcnow()
+                    payment.last_error = None
+                    payment.updated_at = utcnow()
+                    order.status = OrderStatus.PAID
+                    order.paid_at = datetime.utcnow()
+                    branch = Branch.objects(id=order.branch_id).first()
+                    if branch is not None:
+                        issue_bill(None, order, branch)
+                    issue_exit_token(None, order)
+                    # one atomic write carries payment + status + bill + token
+                    order.save()
+                    summary["confirmed"] += 1
+                    log.info("background verification confirmed order %s", order.order_no)
+                except Exception:
+                    log.exception("background verification failed for order %s", order.order_no)
+                    summary["failed"] += 1
     except Exception:  # pragma: no cover
-        db.rollback()
         log.exception("verification sweep error")
-    finally:
-        db.close()
     return summary
 
 

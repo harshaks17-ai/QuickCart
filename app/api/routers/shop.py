@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Header, Query
-from sqlalchemy import select
 
 from app.core.deps import CurrentUser, DbSession
 from app.core.errors import Forbidden, NotFound
@@ -58,9 +57,7 @@ CITY_ALIASES = {
 
 
 def _store_payload(db, store) -> StoreOut:
-    branches = db.scalars(
-        select(Branch).where(Branch.store_id == store.id).order_by(Branch.city, Branch.name)
-    ).all()
+    branches = Branch.objects(store_id=store.id).order_by("city", "name")
     return StoreOut(
         id=store.id,
         name=store.name,
@@ -105,9 +102,7 @@ def cities(db: DbSession, q: str = Query(default="", max_length=64)):
     ``No stores available`` through their zero counts. Branches whose typed
     city is not in the catalog still show up, grouped under their own name.
     """
-    stores = db.scalars(
-        select(Store).where(Store.is_active.is_(True)).order_by(Store.name)
-    ).all()
+    stores = Store.objects(is_active=True).order_by("name")
     payloads = [_store_payload(db, s) for s in stores]
 
     # group live branches by the canonical city the catalog knows them as
@@ -172,7 +167,7 @@ def cities(db: DbSession, q: str = Query(default="", max_length=64)):
 def search_stores(db: DbSession, q: str = Query(..., min_length=1, max_length=64)):
     """Type-ahead over city names (catalogued or live) and brand names."""
     needle = q.strip().lower()
-    stores = db.scalars(select(Store).where(Store.is_active.is_(True)).order_by(Store.name)).all()
+    stores = Store.objects(is_active=True).order_by("name")
     payloads = [_store_payload(db, s) for s in stores]
 
     matched_cities: list[str] = []
@@ -205,7 +200,7 @@ def places_catalog():
 
 @router.get("/stores", response_model=list[StoreOut])
 def stores(db: DbSession):
-    rows = db.scalars(select(Store).where(Store.is_active.is_(True)).order_by(Store.name)).all()
+    rows = Store.objects(is_active=True).order_by("name")
     return [_store_payload(db, s) for s in rows]
 
 
@@ -219,14 +214,13 @@ def require_cart(db, user, branch_header: str | None = None) -> tuple[Cart, Bran
     if branch_header:
         branch = cart_service.ensure_branch(db, branch_header)
         cart = cart_service.get_or_create_cart(db, user, branch)
-        db.flush()
         return cart, branch
 
-    cart = db.scalars(
-        select(Cart)
-        .where(Cart.user_id == user.id, Cart.status == CartStatus.ACTIVE)
-        .order_by(Cart.updated_at.desc())
-    ).first()
+    cart = (
+        Cart.objects(user_id=user.id, status=CartStatus.ACTIVE)
+        .order_by("-updated_at")
+        .first()
+    )
     if cart is None:
         raise NotFound("Pick your store branch first.", code="branch_required")
     branch = cart_service.ensure_branch(db, cart.branch_id)
@@ -236,7 +230,7 @@ def require_cart(db, user, branch_header: str | None = None) -> tuple[Cart, Bran
 # ------------------------------------------------------------------ stores
 @router.get("/branches/{branch_id}", response_model=BranchOut)
 def branch_detail(branch_id: str, db: DbSession):
-    branch = db.get(Branch, branch_id)
+    branch = Branch.objects(id=branch_id).first()
     if branch is None or not branch.is_active:
         raise NotFound("Branch not found.", code="branch_missing")
     return BranchOut.model_validate(branch)
@@ -263,7 +257,6 @@ def select_branch(payload: SelectBranchRequest, user: CurrentUser, db: DbSession
     _customer(user)
     branch = cart_service.ensure_branch(db, payload.branch_id)
     cart = cart_service.get_or_create_cart(db, user, branch)
-    db.commit()
     return cart_service.build_cart_response(db, cart)
 
 
@@ -284,7 +277,6 @@ def scan(payload: AddItemRequest, user: CurrentUser, db: DbSession, x_branch_id:
 def add_item(payload: AddItemRequest, user: CurrentUser, db: DbSession, x_branch_id: str | None = Header(default=None)):
     cart, _branch = require_cart(db, user, x_branch_id)
     cart_service.add_item(db, cart, payload.barcode, payload.qty)
-    db.commit()
     return cart_service.build_cart_response(db, cart)
 
 
@@ -294,7 +286,6 @@ def update_item(
 ):
     cart, _branch = require_cart(db, user, x_branch_id)
     cart_service.set_qty(db, cart, product_id, payload.qty)
-    db.commit()
     return cart_service.build_cart_response(db, cart)
 
 
@@ -310,7 +301,6 @@ def remove_item(
     if not target:
         raise NotFound("Tell us which item to remove.", code="item_required")
     cart_service.remove_item(db, cart, target)
-    db.commit()
     return cart_service.build_cart_response(db, cart)
 
 
@@ -318,7 +308,6 @@ def remove_item(
 def clear_cart(user: CurrentUser, db: DbSession, x_branch_id: str | None = Header(default=None)):
     cart, _branch = require_cart(db, user, x_branch_id)
     cart_service.clear_cart(db, cart)
-    db.commit()
     return cart_service.build_cart_response(db, cart)
 
 
