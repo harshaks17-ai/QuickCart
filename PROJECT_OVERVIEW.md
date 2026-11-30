@@ -1,7 +1,7 @@
 # QuickCart — Project Briefing
 
 **Queue-free self-checkout for Indian supermarkets**
-Version 1.0.0 · FastAPI + PWA · SQLite/PostgreSQL
+Version 1.0.0 · FastAPI + PWA · MongoDB
 
 ---
 
@@ -156,7 +156,7 @@ FastAPI application (single process)
   └── static mounts    / (PWA), /logos (uploads), /brand-logos (bundled art)
         │
         ▼
-SQLAlchemy 2.0 ── Alembic migrations ── SQLite (dev) / PostgreSQL (prod)
+mongoengine ODM ── indexes created on startup ── MongoDB (local service / Atlas)
 ```
 
 **Key design choices**
@@ -269,8 +269,8 @@ cd H:\QuickCart
 .\run.bat
 ```
 
-Open `http://localhost:8000`. First run creates the virtualenv, writes `.env`, applies
-migrations and seeds the administrator only. For the full demo world:
+Open `http://localhost:8000`. First run creates the virtualenv, writes `.env`, and
+seeds the administrator only. For the full demo world:
 
 ```powershell
 .\.venv\Scripts\python.exe -m app.seed --demo
@@ -299,12 +299,13 @@ issued per branch, and customers self-register.
 
 The app is deploy-ready as a single service:
 
-- **Database**: Neon or Supabase free PostgreSQL (SQLite for local/demo).
+- **Database**: MongoDB Atlas free tier (a local MongoDB service for demos).
 - **App**: Render free web service; build `pip install -r requirements.txt`, start
   `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, health check `/health`.
-- Run `alembic upgrade head` and `python -m app.seed` once in the host shell.
-- Environment variables: `ENVIRONMENT`, `SECRET_KEY`, `DATABASE_URL`, token lifetimes,
-  CORS origins, Razorpay keys (optional).
+- Run `python -m app.seed` once in the host shell (collections and indexes are
+  created automatically at startup).
+- Environment variables: `ENVIRONMENT`, `SECRET_KEY`, `MONGODB_URI`, `MONGODB_DB`,
+  token lifetimes, CORS origins, Razorpay keys (optional).
 - For a quick classroom demo the same server can be exposed through a Cloudflare quick
   tunnel (`cloudflared tunnel --url http://127.0.0.1:8000`), which yields a temporary
   public HTTPS URL — convenient for showing the PWA on a real phone.
@@ -335,7 +336,7 @@ The app is deploy-ready as a single service:
 > own basket, pays by UPI/card/cash, and receives a GST invoice with a single-use exit QR.
 > Store staff manage inventory and offers, a gate desk verifies the QR, a cash desk
 > confirms cash, and an admin console creates the entire supermarket network. Built with
-> FastAPI, SQLAlchemy, SQLite/PostgreSQL and a vanilla-JS PWA; 55 automated tests cover
+> FastAPI, mongoengine, MongoDB and a vanilla-JS PWA; 55 automated tests cover
 > pricing, payments, stock, roles and billing. The project demonstrates secure full-stack
 > design, real tax-invoice generation, role-based access control, and an end-to-end retail
 > workflow on live data.

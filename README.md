@@ -37,7 +37,7 @@ cd H:\scan2go
 ```
 
 That single command creates the virtualenv on first run, writes `.env` with a random
-`SECRET_KEY`, applies Alembic migrations, seeds demo data, and starts the server.
+`SECRET_KEY`, seeds demo data, and starts the server.
 
 Open <http://localhost:8000>.
 
@@ -48,7 +48,6 @@ cd H:\scan2go
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe scripts\init_env.py
-.\.venv\Scripts\python.exe -m alembic upgrade head
 .\.venv\Scripts\python.exe -m app.seed
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
@@ -96,14 +95,13 @@ Useful extras:
 app/
   api/routers/     auth, shop, checkout, staff, admin, webhooks, health
   core/            config, security (argon2 + JWT), errors, deps, rate limiting
-  db/              SQLAlchemy base + session (SQLite tuned, Postgres compatible)
+  db/              MongoDB connection (mongoengine models + pymongo driver)
   models/          users, stores, branches, products, offers, carts, orders, bills,
                    payments, exit_tokens, stock_movements, audit, webhook_events
   services/        pricing (offers + GST), cart, checkout, payments, billing, exits,
                    verify_worker (background payment verification)
   seed.py          8 supermarket brands, 25 branches, 184 EAN-13 products, 17 offers
 web/               PWA: index/staff/admin html, css, js, icons, vendor, sw, manifest
-alembic/           migrations
 scripts/           init_env, make_icons, make_barcode_sheet
 tests/             pytest suite, end-to-end script, headless DOM smoke test
 ```
@@ -173,13 +171,12 @@ Test UPI: `success@razorpay`.
 
 ## 7. Database
 
-SQLite by default (`scan2go.db`, WAL mode, foreign keys on). Nothing in the code is
-SQLite specific: point `DATABASE_URL` at Postgres and the same migrations run.
+MongoDB - a local service by default (`mongodb://localhost:27017`, database
+`quickcart`), or any MongoDB Atlas cluster in production. Point at it with
+`MONGODB_URI` and `MONGODB_DB` in `.env`.
 
-```powershell
-.\.venv\Scripts\python.exe -m alembic upgrade head     # apply
-.\.venv\Scripts\python.exe -m alembic revision --autogenerate -m "change"
-```
+There are no schema migrations: collections and indexes are created on startup
+from the mongoengine models, so upgrading the app never needs a migration step.
 
 ---
 
@@ -189,7 +186,7 @@ SQLite specific: point `DATABASE_URL` at Postgres and the same migrations run.
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-51 tests: the offers and GST engine (stacking, caps, combos breaking when an item is
+55 tests: the offers and GST engine (stacking, caps, combos breaking when an item is
 removed, rounding), auth and rate limiting, cart maths, the payment and signature
 path, idempotency, the single-use exit pass, cash confirmation, stock movement, PDFs,
 role isolation, and the admin API.

@@ -1,6 +1,6 @@
 # Deploy Scan2Go for free
 
-Everything below stays inside free tiers. Two services are needed: a Postgres
+Everything below stays inside free tiers. Two services are needed: a MongoDB
 database and the app. The app serves the API *and* the PWA, so there is no second
 service and no CORS setup.
 
@@ -10,27 +10,22 @@ service and no CORS setup.
 
 ---
 
-## 1. Database - Neon (free Postgres)
+## 1. Database - MongoDB Atlas (free M0)
 
-1. Sign up at <https://neon.tech>, create a project named `scan2go`.
-2. **Connect** -> copy the pooled connection string. It looks like:
-   `postgresql://user:password@ep-xxx-pooler.region.aws.neon.tech/scan2go?sslmode=require`
-3. Install the driver once:
-
-   ```powershell
-   .\.venv\Scripts\python.exe -m pip install "psycopg[binary]"
-   ```
-
+1. Sign up at <https://www.mongodb.com/atlas>, create a free M0 cluster named `scan2go`.
+2. **Database Access** -> add a user with *Read and write to any database*.
+   **Network Access** -> allow `0.0.0.0/0` (Render's outbound IPs change).
+3. **Connect -> Drivers** -> copy the connection string. It looks like:
+   `mongodb+srv://user:password@cluster0.xxxxx.mongodb.net/`
 4. Put this in the Render environment variables (section 4):
 
    ```
-   DATABASE_URL=postgresql+psycopg://user:password@ep-xxx-pooler.region.aws.neon.tech/scan2go?sslmode=require
+   MONGODB_URI=mongodb+srv://user:password@cluster0.xxxxx.mongodb.net/
+   MONGODB_DB=scan2go
    ```
 
-   The `postgresql+psycopg://` prefix tells SQLAlchemy which driver to use. Everything
-   else in the app is unchanged.
-
-Supabase works identically - use `postgresql+psycopg://postgres:<password>@db.<ref>.supabase.co:5432/postgres?sslmode=require`.
+   No extra driver is needed - `pymongo` already ships in `requirements.txt`.
+   Everything else in the app is unchanged.
 
 ---
 
@@ -51,21 +46,22 @@ Supabase works identically - use `postgresql+psycopg://postgres:<password>@db.<r
 5. When the first build finishes you get a URL like `https://scan2go.onrender.com`.
 6. Open `/api/version` once. If you get a JSON version, the API is up.
 
-Postgres is the only thing that survives restarts. Because the seed data lives in
-Postgres, deploys keep your catalogue.
+MongoDB is the only thing that survives restarts. Because the seed data lives in
+MongoDB, deploys keep your catalogue.
 
 ---
 
-## 3. Run migrations on the hosted database
+## 3. Seed the hosted database
 
 After the first deploy, open the Render **Shell** tab and run:
 
 ```bash
-alembic upgrade head
 python -m app.seed
 ```
 
 `app.seed` only inserts when the catalogue is empty, so it is safe to re-run.
+Collections and indexes are created automatically at startup - there are no
+migrations to run.
 
 ---
 
@@ -75,7 +71,8 @@ python -m app.seed
 ENVIRONMENT=production
 DEBUG=false
 SECRET_KEY=<64 random characters>          <- python -c "import secrets;print(secrets.token_urlsafe(48))"
-DATABASE_URL=postgresql+psycopg://...      <- from Neon
+MONGODB_URI=mongodb+srv://...              <- from Atlas
+MONGODB_DB=scan2go
 ACCESS_TOKEN_MINUTES=30
 REFRESH_TOKEN_DAYS=30
 CORS_ORIGINS=https://scan2go.onrender.com
@@ -168,7 +165,7 @@ Alternatively install `ngrok` and run `ngrok http 8000`.
 ## 10. Post-deploy checklist
 
 - [ ] `GET /health` returns `{"status":"ok","database":"up"}`
-- [ ] `alembic upgrade head` ran without errors
+- [ ] `python -m app.seed` ran without errors
 - [ ] `/` loads the customer app and the service worker registers
 - [ ] Sign in with the seeded customer, add items, complete a test payment
 - [ ] Bill PDF downloads, exit QR scans once in `/staff.html`, second scan is rejected
